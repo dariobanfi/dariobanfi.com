@@ -1,0 +1,48 @@
+---
+layout: post
+title: "Doing microscopic surgery on my old MacBook display cable"
+description: Fixing the "Stage Light" effect on a 2017 MacBook Pro by soldering in a new display cable
+---
+<p>A few months ago, my <strong>MacBook Pro 15" from 2017</strong> started showing some strange lights at the bottom of the screen, which initially left me very puzzled. Despite the laptop being so old, I kind of had an emotional attachment to it. It was my first MacBook, I paid a bit over 2k for it with hard-saved money, and it was one of the most expensive things I had ever bought back then.</p>
+
+<p>After researching the issue for a while, I found out about the <strong>"Stage Light" effect</strong>, an issue affecting MacBooks after some years. It's basically a malfunction of the display cable: after years of being bent every time you open and close the lid, it starts to fail.</p>
+
+<p>Apple <em>conveniently</em> put the cable in a place where it's basically impossible to repair without replacing the entire display, which on a 10-year-old laptop made no economic sense.</p>
+
+<p>Luckily, I was very bored and had a lot of time (this was before starting my new job, ahah, what a treat it was), so I decided to try to repair it myself, and oh boy, what a challenge it was! They say 7% of men think they can beat a bear in a fight. My confidence in doing such an advanced repair was similarly delusional.</p>
+
+<p>The repair involved cutting the damaged display cable, buying a replacement one and basically soldering it in place of the old one. Failing would basically mean a completely wasted computer.</p>
+
+<figure>
+  <img src="/img/macbook-display-cable-ifixit.png" alt="Two MacBook Pro display backlight flex cables side by side, showing the connector pads at one end">
+  <figcaption>The display backlight flex cable (image: iFixit).</figcaption>
+</figure>
+
+<p>Note that the cable in question is only <strong>1 cm wide</strong>, and on it there are <strong>10 pins to solder</strong>, each one much smaller than a millimeter!</p>
+
+<figure>
+  <img src="/img/macbook-display-cable-pinout.jpeg" alt="Wiring diagram mapping the 20 pins of the display connector to the flex cable traces: GND, LED return lines and PPVOUT_S0_LCDBKLT backlight power">
+  <figcaption>Pinout of the backlight cable (diagram: iservice.hr).</figcaption>
+</figure>
+
+<p>For this, I recruited a good buddy of mine who has always been my teacher for soldering jobs. However, it was way too small even for his eyes and expert hands.</p>
+
+<p>Every time we soldered one strip, we messed up the ones next to it. We used the <strong>Pixel's macro camera</strong> in order to see, since with bare eyes it was impossible without going cross-eyed. After painful hours, my buddy managed to get a clean result.</p>
+
+<figure>
+  <img src="/img/macbook-display-cable-repair.jpeg" alt="Macro close-up of the flex cable traces, exposed and soldered together, surrounded by Kapton tape">
+  <figcaption>The repaired traces, seen through the Pixel's macro camera.</figcaption>
+</figure>
+
+<p>And voilà, the computer was working again!</p>
+
+<figure>
+  <img src="/img/macbook-display-working.jpeg" alt="The MacBook Pro display working again, showing the macOS login screen">
+  <figcaption>It lives!</figcaption>
+</figure>
+
+<p>The only sad thing is that macOS doesn't support Intel Macs anymore... but the laptop hardware is still great, so I guess I'll slap <strong>Arch</strong> on it and call it a success.</p>
+
+<p>I likely never will use this laptop again, but it is nice to be able to decide personally on this versus it being forced on me by planned obsolescence, be it on the hardware or software side.</p>
+
+<p><em>Huge credits to <strong>Raphael</strong> for the help, and for the steady hands that made this repair possible!</em></p>
