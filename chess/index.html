@@ -49,29 +49,29 @@
   <div id="resume"></div>
   <form id="new">
     <h2>New game</h2>
-    <fieldset class="row"><legend>Against</legend>
+    <div class="row" role="radiogroup" aria-labelledby="row-against"><span class="label" id="row-against">Against</span>
       <div class="choice">
         <label><input type="radio" name="rival" value="computer" checked><span>Computer</span></label>
         <label><input type="radio" name="rival" value="anyone"><span>Anyone</span></label>
         <label><input type="radio" name="rival" value="friend"><span>A friend</span></label>
       </div>
-    </fieldset>
-    <fieldset class="row" id="row-level"><legend>Strength</legend>
+    </div>
+    <div class="row" id="row-level" role="radiogroup" aria-labelledby="row-strength"><span class="label" id="row-strength">Strength</span>
       <div class="choice" id="levels"></div>
-    </fieldset>
+    </div>
     <div class="row" id="row-friend"><label for="friend">Their name</label>
       <input id="friend" name="friend" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" enterkeyhint="done" placeholder="on Lichess">
     </div>
-    <fieldset class="row"><legend>Time each</legend>
+    <div class="row" role="radiogroup" aria-labelledby="row-time-each"><span class="label" id="row-time-each">Time each</span>
       <div class="choice" id="times"></div>
-    </fieldset>
-    <fieldset class="row"><legend>You play</legend>
+    </div>
+    <div class="row" role="radiogroup" aria-labelledby="row-you-play"><span class="label" id="row-you-play">You play</span>
       <div class="choice">
         <label><input type="radio" name="color" value="white" checked><span>White</span></label>
         <label><input type="radio" name="color" value="random"><span>Either</span></label>
         <label><input type="radio" name="color" value="black"><span>Black</span></label>
       </div>
-    </fieldset>
+    </div>
     <div class="row" id="row-rated"><label class="check"><input type="checkbox" name="rated"><span>Count it for our ratings</span></label></div>
     <button class="go" id="start" type="submit">Play</button>
   </form>

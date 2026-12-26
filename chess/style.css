@@ -10,7 +10,7 @@
 [hidden] { display: none !important; }
 html { background: var(--baize); -webkit-text-size-adjust: 100%; }
 body { margin: 0; min-height: 100dvh; background: var(--baize); color: var(--ivory); font: 400 17px/1.45 Overpass, "Helvetica Neue", Arial, sans-serif; -webkit-tap-highlight-color: transparent; }
-h1, h2, p, fieldset, legend { margin: 0; padding: 0; border: 0; }
+h1, h2, p { margin: 0; padding: 0; border: 0; }
 h2 { font-size: 22px; font-weight: 700; line-height: 1.2; }
 button, input, select { font: inherit; color: inherit; }
 button { min-height: 44px; padding: 8px 16px; border: 0; border-radius: 8px; background: #ffffff1f; font-weight: 600; cursor: pointer; touch-action: manipulation; }
@@ -62,8 +62,8 @@ h1 { font-size: clamp(44px, 14vw, 72px); font-weight: 900; line-height: .95; let
 #new { display: grid; padding-top: 14px; }
 #new h2 { padding-bottom: 4px; }
 .row { display: grid; grid-template-columns: 4.9em minmax(0, 1fr); align-items: center; gap: 4px 10px; padding: 4px 0; border-bottom: 1.5px solid var(--rule); }
-.row > legend { float: left; grid-column: 1; }
-.row > legend, .row > label:not(.check) { font-size: 16px; }
+.row > .label { grid-column: 1; }
+.row > .label, .row > label:not(.check) { font-size: 16px; }
 .row > .choice, .row > input { grid-column: 2; }
 .choice { display: flex; gap: 2px; }
 .choice label { position: relative; flex: 1 1 auto; min-width: max-content; }
@@ -159,4 +159,13 @@ dialog .go { margin-top: 6px; }
   dialog { width: min(640px, 100vw - 24px); max-height: calc(100dvh - 16px); padding: 14px; }
   dialog form { grid-template-columns: 1fr 1fr; }
   dialog h2, dialog .pieces, dialog .note, dialog .go { grid-column: 1 / -1; }
+}
+
+/* The narrowest phones, where the longest row of choices needs all the width there is */
+@media (max-width: 385px) {
+  .choice { gap: 0; }
+  .choice span { padding: 4px 2px; }
+}
+@media (max-width: 370px) {
+  .choice { flex-wrap: wrap; }
 }

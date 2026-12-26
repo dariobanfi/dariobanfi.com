@@ -25,11 +25,12 @@ const setText = (node, text) => { if (node.textContent !== text) node.textConten
 /* Remembered choices */
 
 const TIMES = [
-  { id: "5+3", minutes: 5, increment: 3 }, { id: "10+5", minutes: 10, increment: 5 }, { id: "15+10", minutes: 15, increment: 10 },
+  { id: "5+3", minutes: 5, increment: 3 }, { id: "5+5", minutes: 5, increment: 5 }, { id: "10+5", minutes: 10, increment: 5 }, { id: "15+10", minutes: 15, increment: 10 },
   { id: "30+20", minutes: 30, increment: 20 }, { id: "none", label: "∞", name: "No clock" },
 ];
-// Lichess only pairs strangers on a physical board at 10 minutes or more, and always with a clock
-const TIMES_WITH_STRANGERS = ["10+5", "15+10", "30+20"];
+// On a physical board Lichess only pairs strangers for rapid games or slower, and always with a clock. Rapid starts at 8 minutes,
+// counting the starting time plus 40 increments, so 5+5 is in and 5+3 is out.
+const TIMES_WITH_STRANGERS = ["5+5", "10+5", "15+10", "30+20"];
 const prefs = { rival: "computer", level: 3, time: "15+10", color: "white", rated: false, friend: "", facing: "environment", voice: true, echo: false };
 try { Object.assign(prefs, JSON.parse(localStorage.getItem("woodpusher.prefs"))); } catch { /* first visit */ }
 const keep = (changes) => {
