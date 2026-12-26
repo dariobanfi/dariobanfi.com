@@ -1031,10 +1031,7 @@ if (globalThis.woodpusherTest) globalThis.woodpusherTest.peek = () => ({ game, p
 
 /* Start */
 
-const EXAMPLE = placementOf("r1bqkb1r/pppp1ppp/2n2n2/4p3/2B1P3/5N2/PPPP1PPP/RNBQK2R w KQkq - 4 4");
 const drawScenes = () => {
-  const { clientWidth: w, clientHeight: h } = $("hero");
-  if (w && h) $("hero").innerHTML = drawScene({ placement: EXAMPLE, width: w, height: h, turn: -26, zoom: 1.12, shiftY: h * 0.03, arrow: [squareIndex("g8"), squareIndex("f6")] });
   const cover = $("view");
   if (cover.clientWidth) cover.innerHTML = drawScene({ placement: START, width: cover.clientWidth, height: cover.clientHeight, turn: -90, up: 9.5, back: 10, zoom: 1.0, shiftY: cover.clientHeight * 0.02 });
 };

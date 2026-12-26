@@ -6,7 +6,8 @@ Woodpusher uses these pieces of other people's work.
    (https://huggingface.co/PBatch23888/chesscam-mobilenetv4). MIT licence, by the same author.
 3. worker.js also contains LiteRT.js 2.6.0 (https://github.com/google-ai-edge/LiteRT), which runs the model.
    Apache License 2.0, below.
-4. ../fonts/overpass.woff2 is Overpass (https://github.com/RedHatOfficial/Overpass). SIL Open Font License 1.1, below.
+4. ../fonts holds Newsreader (https://github.com/productiontype/Newsreader) and Geist Mono
+   (https://github.com/vercel/geist-font). SIL Open Font License 1.1, below.
 5. vosk/ is @lichess-org/vosk-browser 0.0.3 (https://github.com/lichess-org/vosk-browser), and ../voice/ears-1.tar.gz is the
    Vosk model vosk-model-small-en-us-0.15 (https://alphacephei.com/vosk/models) with its large word list cut down.
    Apache License 2.0, below.
@@ -240,7 +241,8 @@ SOFTWARE.
    limitations under the License.
 
 ================================================================================
-Copyright 2021 The Overpass Project Authors (https://github.com/RedHatOfficial/Overpass)
+Copyright 2020 The Newsreader Project Authors (http://github.com/productiontype/Newsreader)
+Copyright 2024 The Geist Project Authors (https://github.com/vercel/geist-font.git)
 
 This Font Software is licensed under the SIL Open Font License, Version 1.1.
 This license is copied below, and is also available with a FAQ at:
