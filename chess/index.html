@@ -10,6 +10,7 @@
 <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; worker-src 'self' blob:; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; media-src 'self' blob: mediastream:; connect-src 'self' blob: https://lichess.org https://huggingface.co https://*.huggingface.co https://*.hf.co https://cdn.jsdelivr.net; form-action 'self'; base-uri 'none'">
 <link rel="icon" href="img/icon.svg" type="image/svg+xml">
 <link rel="apple-touch-icon" href="img/icon-180.png">
+<link rel="modulepreload" href="js/app.js">
 <link rel="manifest" href="manifest.webmanifest">
 <meta name="apple-mobile-web-app-status-bar-style" content="default">
 <meta name="apple-mobile-web-app-title" content="Woodpusher">
@@ -18,6 +19,17 @@
 <link rel="stylesheet" href="style.css">
 </head>
 <body data-screen="loading" data-signal="wait">
+
+<noscript><p class="noscript">Woodpusher needs JavaScript. Allow it for this site, then reload the page.</p></noscript>
+
+<section class="stop" aria-labelledby="stop-title">
+  <h1>Woodpusher</h1>
+  <h2 id="stop-title"></h2>
+  <p id="stop-why">It needs WebAssembly to recognise your chessboard on your own device.</p>
+  <ol id="stop-steps"></ol>
+  <button class="go" id="stop-again" type="button">Try again</button>
+  <button id="stop-copy" type="button" hidden>Copy the settings address</button>
+</section>
 
 <section class="welcome" aria-labelledby="name">
   <img class="plate" src="img/plate.webp" alt="" fetchpriority="high">
@@ -138,6 +150,6 @@
   </form>
 </dialog>
 
-<script type="module" src="js/app.js"></script>
+<script type="module" src="js/start.js"></script>
 </body>
 </html>

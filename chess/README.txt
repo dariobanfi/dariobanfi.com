@@ -51,6 +51,7 @@ js/app.js                         The screens, and what is said when
 js/game.js                        One live game: its stream, clocks and sending moves
 js/lichess.js                     Signing in and the Lichess Board API
 js/eyes.js                        The camera and the recognition model
+js/start.js                       Starts the app, or says what the browser is missing
 js/voice.js, lines.js             Speech and sounds, and everything it can say
 js/ears.js, mic.js, talk.js       The microphone, the speech recognition, and what the words mean
 js/board.js, scene.js, pieces.js  Drawing the board and pieces
