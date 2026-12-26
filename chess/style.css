@@ -214,3 +214,5 @@ dialog .note { text-align: center; padding-top: 10px; }
 #words-list > * { margin: 0; padding: 7px 0; border-bottom: 1px solid var(--rule); font-size: 16px; line-height: 1.25; }
 #words-list dt { padding-right: 18px; font: 600 14px/20px var(--mono); }
 #words-list dd { color: var(--quiet); }
+
+.tip { display: grid; grid-template-columns: 1fr auto; gap: 12px; align-items: center; margin-top: 16px; padding: 12px 0; border-block: 1px solid var(--rule); font-size: 16px; line-height: 1.3; }

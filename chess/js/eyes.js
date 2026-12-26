@@ -1,6 +1,7 @@
 // The camera and what it reads: loads the recognition model, runs it on the video, and reports the board and the moves.
 import { createRecorder, DEFAULT_MODEL_URL, loadModel } from "../lib/recorder.js";
 import { DETAIL, SIDE } from "./hand.js";
+import { LISTENING } from "./ears.js";
 
 const TEST = ["localhost", "127.0.0.1"].includes(location.hostname) ? (globalThis.woodpusherTest ?? {}) : {};
 const STORE = "woodpusher-model";
@@ -110,13 +111,16 @@ export class Eyes extends EventTarget {
     return sum / Math.ceil(picture.length / 37);
   }
 
-  async openCamera(facing = this.facing, deviceId) {
+  // With `microphone`, asks for both at once, so that the phone puts one question instead of two. Returns the sound, if any.
+  async openCamera(facing = this.facing, deviceId, microphone = false) {
     this.closeCamera();
     this.facing = facing;
     const size = { width: { ideal: 1920 }, height: { ideal: 1080 }, frameRate: { ideal: 30, max: 30 } };
     const which = deviceId ? { deviceId: { exact: deviceId } } : { facingMode: { ideal: facing } };
     if (!navigator.mediaDevices?.getUserMedia) throw new DOMException("No camera here", "NotSupportedError");
-    const stream = await navigator.mediaDevices.getUserMedia({ audio: false, video: { ...which, ...size } });
+    const stream = await navigator.mediaDevices.getUserMedia({ audio: microphone && LISTENING, video: { ...which, ...size } });
+    const sound = stream.getAudioTracks();
+    for (const track of sound) stream.removeTrack(track);
     this.stream = stream;
     this.startedAt = this.readAt = this.frameAt = performance.now();
     const [track] = stream.getVideoTracks();
@@ -125,7 +129,7 @@ export class Eyes extends EventTarget {
     this.video.srcObject = stream;
     await this.video.play().catch(() => {});
     this.recorder?.start();
-    return track;
+    return sound.length > 0 ? new MediaStream(sound) : null;
   }
 
   closeCamera() {

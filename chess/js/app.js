@@ -35,7 +35,7 @@ const TIMES = [
 // On a physical board Lichess only pairs strangers for rapid games or slower, and always with a clock. Rapid starts at 8 minutes,
 // counting the starting time plus 40 increments, so 5+5 is in and 5+3 is out.
 const TIMES_WITH_STRANGERS = ["5+5", "10+5", "15+10", "30+20"];
-const prefs = { rival: "computer", level: 3, time: "15+10", color: "white", rated: false, friend: "", facing: "environment", voice: true, echo: false, chat: true, speaker: SPEAKERS[0] };
+const prefs = { rival: "computer", level: 3, time: "15+10", color: "white", rated: false, friend: "", facing: "environment", voice: true, echo: false, chat: true, speaker: SPEAKERS[0], camera: false, talk: null, tip: true }; // `camera`, `talk`: on last time, so on again next time
 try { Object.assign(prefs, JSON.parse(localStorage.getItem("woodpusher.prefs"))); } catch { /* first visit */ }
 const keep = (changes) => {
   Object.assign(prefs, changes);
@@ -54,11 +54,16 @@ const view = new BoardView($("board"), (square) => tap(square));
 // Phones can cut the sound off. The next tap anywhere brings it back.
 const drawSound = () => {
   $("unmute").hidden = !voice.blocked;
+  setText($("unmute"), voice.unlocked ? "The sound was cut off. Tap to get it back" : "Tap to turn the sound on");
   document.body.dataset.voice = voice.on ? "on" : "off";
   setText($("again"), voice.on ? "Repeat" : "Voice on");
 };
 for (const type of ["blocked", "heard"]) voice.addEventListener(type, drawSound);
-document.addEventListener("click", () => (voice.unlocked ? voice.revive() : voice.unlock()), true);
+document.addEventListener("click", () => {
+  if (!voice.unlocked) voice.unlock();
+  voice.revive();
+  ears.wake();
+}, true);
 
 const screen = () => document.body.dataset.screen;
 const show = (name) => { document.body.dataset.screen = name; };
@@ -95,12 +100,20 @@ const cameraFault = (error) => ({
   NotSupportedError: "This browser doesn’t give the page a camera. Open it in Safari over https.",
 }[error?.name] ?? "The camera didn’t start. Try again.");
 
-const openCamera = async (facing = prefs.facing, deviceId) => {
-  voice.unlock();
+const openCamera = async (facing = prefs.facing, deviceId, tapped = true) => {
+  if (tapped) voice.unlock();
   $("camera-on").disabled = true;
+  // Those who talked to it before (or saw the words, before this was remembered) want it listening from the start
+  const both = (prefs.talk ?? prefs.knowsWords ?? false) && ears.state === "off";
   try {
-    await eyes.openCamera(facing, deviceId);
-    keep({ facing });
+    let sound = null;
+    try { sound = await eyes.openCamera(facing, deviceId, both); } catch (error) {
+      if (!both) throw error;
+      await eyes.openCamera(facing, deviceId); // the microphone may be what's missing
+    }
+    if (sound) ears.start(sound).catch((error) => console.error(error));
+    keep({ facing, camera: true });
+    navigator.storage?.persist?.().catch(() => {}); // asks the phone not to clear the downloads
     fault = "";
     referee.forget();
     setup.greeted = false;
@@ -111,6 +124,7 @@ const openCamera = async (facing = prefs.facing, deviceId) => {
     stayAwake();
   } catch (error) {
     console.error(error);
+    if (error?.name === "NotAllowedError") keep({ camera: false }); // a no isn't asked again without a tap
     fault = cameraFault(error);
   }
   $("camera-on").disabled = false;
@@ -342,6 +356,21 @@ const openTable = () => {
   drawStatus();
   loadModel();
   if (voice.speaker === null) loadVoice();
+  drawTip();
+  // It was on last time: on again, without a tap
+  if (prefs.camera && eyes.stream === null) openCamera(undefined, undefined, false);
+};
+
+// How to stop the phone from asking about the camera on every visit. Only shown to those it keeps asking.
+const drawTip = async () => {
+  const returning = prefs.camera && prefs.tip;
+  $("tip").hidden = true;
+  if (!returning) return;
+  const answers = await Promise.all(["camera", "microphone"].map((name) => navigator.permissions?.query({ name }).then(({ state }) => state, () => "unknown") ?? "unknown"));
+  const alone = navigator.standalone === true || matchMedia("(display-mode: standalone)").matches;
+  if (answers[0] === "granted" && (answers[1] === "granted" || !prefs.talk) && !alone) return;
+  setText($("tip-text"), alone ? "The iPhone asks about the camera every time in Home Screen apps. Opened in Safari, this page can be allowed for good." : "Tired of being asked about the camera? In Safari, open the page menu next to the address, then Website Settings, and set Camera and Microphone to Allow.");
+  $("tip").hidden = false;
 };
 
 const chosenTime = () => {
@@ -941,7 +970,7 @@ const drawEars = () => {
   for (const id of ["talk", "talk-table"]) $(id).setAttribute("aria-pressed", String(state !== "off"));
   document.body.dataset.ears = state;
   setText($("talk"), state === "off" ? "Talk" : state === "starting" ? "Loading" : heardText || "Listening");
-  setText($("talk-table"), state === "off" ? "Talk to it" : state === "starting" ? "Loading, 28 MB the first time" : heardText || "Listening. Say “play” or “help”");
+  setText($("talk-table"), state === "off" ? "Talk to it" : state === "starting" ? (ears.fresh ? "Downloading 28 MB, just this once" : "Getting ready to listen") : heardText || "Listening. Say “play” or “help”");
 };
 ears.addEventListener("state", drawEars);
 ears.addEventListener("heard", ({ detail: { text } }) => {
@@ -955,10 +984,14 @@ ears.addEventListener("heard", ({ detail: { text } }) => {
 });
 const toggleEars = async () => {
   voice.unlock();
-  if (ears.state !== "off") return ears.stop();
+  if (ears.state !== "off") {
+    keep({ talk: false });
+    return ears.stop();
+  }
   try {
     await ears.start();
     if (ears.state !== "on") return;
+    keep({ talk: true });
     reply("listening");
     // The first time, show what can be said
     if (!prefs.knowsWords) { keep({ knowsWords: true }); showWords(); }
@@ -1044,6 +1077,7 @@ const otherVoice = async () => {
   voice.say([pick("hello")], { now: true });
 };
 $("speaker").addEventListener("click", otherVoice);
+$("tip-done").addEventListener("click", () => { keep({ tip: false }); $("tip").hidden = true; });
 $("signin").addEventListener("click", () => { $("signin").disabled = true; lichess.signIn().catch((error) => { $("signin").disabled = false; setText($("welcome-note"), error.message); }); });
 $("signout").addEventListener("click", () => leaveAccount());
 $("camera-on").addEventListener("click", () => openCamera());
