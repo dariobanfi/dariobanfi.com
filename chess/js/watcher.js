@@ -1,7 +1,9 @@
 // Compares what the camera sees with where the pieces should be.
 //
 // The recognition model gives, for every square, how likely each of 13 things is (6 white pieces, 6 black, empty).
-// It can take a bishop for a pawn, but it rarely gets a square's colour wrong. In any position each legal move leaves a
+// It can take a bishop for a pawn, but it rarely gets a square's colour wrong. In the starting position it even answers from
+// habit: with the king and queen swapped it still reports the queen on d1. So the setup check can't rely on kinds either.
+// Colours it does get right. In any position each legal move leaves a
 // different pattern of white, black and empty squares (promotions aside), so that pattern alone tells which move was played.
 // Where a colour is misread, on a glaring white square say, it usually stays misread. So what counts is what changed since
 // the board last matched the game.

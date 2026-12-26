@@ -42,6 +42,7 @@
     <button id="flip" type="button">Flip camera</button>
     <select id="lens" aria-label="Which camera"></select>
   </div>
+  <p class="health" id="health"></p>
 </section>
 
 <section class="sheet" id="sheet">
@@ -81,7 +82,7 @@
     <button id="cancel" type="button">Cancel</button>
   </div>
   <button id="talk-table" type="button" aria-pressed="false">Talk to it</button>
-  <p class="account"><span id="who"></span> <button id="speaker" type="button" class="link">Change the voice</button> <button id="signout" type="button" class="link">Sign out</button></p>
+  <p class="account"><span id="who"></span> <button id="show-words" type="button" class="link">Words to say</button> <button id="speaker" type="button" class="link">Change the voice</button> <button id="signout" type="button" class="link">Sign out</button></p>
 </section>
 
 <section class="play" id="play">
@@ -103,18 +104,30 @@
   </div>
 </section>
 
+<button id="unmute" type="button" hidden>The sound was cut off. Tap to get it back</button>
+
 <dialog id="menu" aria-label="Game menu">
   <form method="dialog">
+    <button value="status">Check that everything works</button>
     <button value="draw" id="menu-draw">Offer a draw</button>
     <button value="takeback" id="menu-takeback">Ask to take back your move</button>
     <button value="resign" id="menu-resign">Resign</button>
     <button value="voice" id="menu-voice">Turn the voice off</button>
+    <button value="words">Words you can say</button>
     <button value="speaker" id="menu-speaker">Change the voice</button>
     <button value="echo" id="menu-echo">Say my moves too</button>
     <button value="chat" id="menu-chat">Don’t read the chat</button>
     <button value="flip">Flip camera</button>
     <button value="leave">Leave this screen</button>
     <button value="" class="go">Back to the game</button>
+  </form>
+</dialog>
+
+<dialog id="words" aria-label="Words you can say">
+  <form method="dialog">
+    <h2>Say one word</h2>
+    <dl id="words-list"></dl>
+    <button class="go">Got it</button>
   </form>
 </dialog>
 

@@ -3,9 +3,10 @@ import * as lichess from "./lichess.js";
 import { LiveGame, outcomeOf } from "./game.js";
 import { Eyes } from "./eyes.js";
 import { SPEAKERS, Voice } from "./voice.js";
-import { pick, sayChat, sayMove, sayName, sayOutcome, sayOwner, sayPieceFrom, sayPlaces, sayTime, sayTo, sayWhose } from "./lines.js";
+import { fixesFor, framingOf, isTurned, lightness } from "./checks.js";
+import { pick, sayBelongs, sayChat, sayMove, sayName, sayOutcome, sayPieceFrom, sayPlaces, sayTime, sayTo } from "./lines.js";
 import { Ears } from "./ears.js";
-import { understand, VOCABULARY } from "./talk.js";
+import { COMMANDS, PROMOTIONS, understand, VOCABULARY } from "./talk.js";
 import { Referee } from "./referee.js";
 import { SceneWatch } from "./hand.js";
 import { BoardView } from "./board.js";
@@ -49,6 +50,15 @@ const scene = new SceneWatch();
 const referee = new Referee(scene);
 const { watcher } = referee;
 const view = new BoardView($("board"), (square) => tap(square));
+
+// Phones can cut the sound off. The next tap anywhere brings it back.
+const drawSound = () => {
+  $("unmute").hidden = !voice.blocked;
+  document.body.dataset.voice = voice.on ? "on" : "off";
+  setText($("again"), voice.on ? "Repeat" : "Voice on");
+};
+for (const type of ["blocked", "heard"]) voice.addEventListener(type, drawSound);
+document.addEventListener("click", () => (voice.unlocked ? voice.revive() : voice.unlock()), true);
 
 const screen = () => document.body.dataset.screen;
 const show = (name) => { document.body.dataset.screen = name; };
@@ -137,13 +147,18 @@ const drawLines = (corners, wrong = []) => {
 const START = placementOf(START_FEN);
 // Camera angles in degrees. On 432 photos of real boards, recognition was best from 35 to 50, and clearly worse under 30.
 const LOWEST = 30, GOOD = [35, 60];
-const setup = { found: false, wrong: [], greeted: false, readySince: 0, angle: null };
+const setup = { found: false, wrong: [], turned: false, turnedAt: 0, greeted: false, cautioned: false, readySince: 0, angle: null, told: "", insist: "" };
 const ongoing = new Map(); // games already on, by id
 const invites = new Map(); // challenges from others, by id
 let events = null;
 let pairing = null; // waiting for an opponent: { text, controller }
 
-const lookAtScene = (corners, now, shows) => scene.look(eyes.picture(scene.place(corners)), now, shows, { width: eyes.video.videoWidth, height: eyes.video.videoHeight });
+let lastLook = null; // the picture as last looked at, and which part of what the camera sees it is
+const lookAtScene = (corners, now, shows) => {
+  const area = scene.place(corners);
+  lastLook = { area, picture: eyes.picture(area) };
+  return scene.look(lastLook.picture, now, shows, { width: eyes.video.videoWidth, height: eyes.video.videoHeight });
+};
 
 const nameOf = (symbol) => `${pieceColor(symbol)} ${pieceName(symbol)}`;
 const list = (parts, most) => (parts.length <= most ? parts : [...parts.slice(0, most), `${parts.length - most} more`]).join(", ").replace(/, ([^,]*)$/, " and $1");
@@ -157,11 +172,18 @@ const setupText = () => {
   if (fault) return [fault, "no"];
   if (eyes.stream === null) return ["Stand the phone so the whole board is in the picture, tall pieces included.", ""];
   if (!modelReady) return [`Loading the board recognition, ${Math.round(modelShare * 100)}%`, ""];
+  if (health.kind && health.kind !== "tooLow") return [TROUBLES[health.kind].text, "no"];
   if (!setup.found) return ["Looking for your board. Fit all 64 squares in the picture.", ""];
   // Too low, and tall pieces hide the squares behind them
   if (setup.angle < LOWEST) return [`Board found, but pieces hide each other: the camera angle is only about ${Math.round(setup.angle / 5) * 5}°. Raise the phone, up to about 45°.`, "no"];
-  if (setup.wrong.length === 0) return [`Board found, all 32 pieces in place. ${angleText()}`, "yes"];
+  if (setup.turned) return ["The board is turned the wrong way. White needs a light square in the right-hand corner.", "no"];
+  if (setup.wrong.length === 0) return [`Board found, all 32 pieces there. Check king and queen yourself. ${angleText()}`, "yes"];
   if (ongoing.size > 0) return ["Board found. Continue your game, or set the pieces up for a new one.", ""];
+  const swaps = fixesFor(setup.wrong).filter(({ kind }) => kind === "swapped");
+  if (swaps.length > 0) {
+    const [{ squares: [a, b], symbols }] = swaps;
+    return [`Swapped: ${nameOf(symbols[0])} and ${pieceName(symbols[1])} on ${squareName(a)} and ${squareName(b)}.`, "no"];
+  }
   const missing = setup.wrong.filter(({ wanted }) => wanted !== null);
   if (missing.length > 0) return [`Board found. Still to place: ${list(missing.map(({ wanted, square }) => `${nameOf(wanted)} on ${squareName(square)}`), 2)}.`, "no"];
   return [`Board found. Clear ${list(setup.wrong.map(({ square }) => squareName(square)), 3)} to start.`, "no"];
@@ -172,6 +194,36 @@ const drawStatus = () => {
   setText($("status"), text);
   $("status").dataset.ok = ok;
   $("start").disabled = eyes.stream === null || !modelReady;
+  if (setup.insist && setup.insist !== setupTrouble()?.key) setup.insist = "";
+  setText($("start"), setup.insist ? "Play anyway" : "Play");
+};
+
+// What to say about pieces that aren't where they belong, the first two
+const sayFixes = (wrong) => fixesFor(wrong).slice(0, 2).flatMap((fix) => {
+  if (fix.kind === "swapped") return [pick("swapped"), ...sayPlaces(fix.squares.map(squareName))];
+  return fix.kind === "belongs" ? sayBelongs(pieceName(fix.symbol), squareName(fix.square)) : [pick("tooMany"), ...sayPlaces([squareName(fix.square)])];
+});
+// What keeps a new game from starting well, or null: { key, say }
+const setupTrouble = () => {
+  if (health.kind) return { key: health.kind, say: [pick(health.kind)] };
+  if (!setup.found) return { key: "noBoard", say: [pick("noBoard")] };
+  if (setup.turned) return { key: "turned", say: [pick("turned")] };
+  if (setup.wrong.length > 0) return { key: `wrong ${setup.wrong.map(({ square }) => square)}`, say: [pick("setupWrong"), ...(setup.wrong.length <= 10 ? sayFixes(setup.wrong) : [])] };
+  return null;
+};
+// Starts a new game, unless something looks wrong. Asked a second time, it starts anyway.
+const tryStart = () => {
+  const trouble = setupTrouble();
+  if (trouble === null || setup.insist === trouble.key) {
+    setup.insist = "";
+    return startGame();
+  }
+  setup.insist = trouble.key;
+  voice.unlock();
+  voice.trouble();
+  voice.say(trouble.say, { now: true });
+  drawStatus();
+  $("status").scrollIntoView({ block: "nearest" });
 };
 
 const readTable = ({ now, good, corners, update }) => {
@@ -183,15 +235,32 @@ const readTable = ({ now, good, corners, update }) => {
   lookAtScene(corners, now, setup.readySince > 0 ? START : null);
   if (!watcher.ready) return;
   const angle = steepnessOf(corners);
+  health.frame = frameOf(corners);
   setup.angle = setup.found ? setup.angle + 0.15 * (angle - setup.angle) : angle;
   setup.found = true;
+  const still = watcher.stillFor(now) > 900;
   setup.wrong = watcher.differences(START);
-  if (setup.wrong.length > 0) setup.readySince = 0;
+  if (still && now - setup.turnedAt > 1500) {
+    setup.turnedAt = now;
+    const light = setup.wrong.length < 6 ? lightness(lastLook.picture, lastLook.area, corners, (s) => START[s] === null) : null;
+    setup.turned = (light !== null && light < -40) || (setup.wrong.length > 8 && isTurned(START, (s, symbol) => watcher.side(s, symbol)));
+  }
+  if (setup.wrong.length > 0 || setup.turned) setup.readySince = 0;
   else if (setup.readySince === 0) setup.readySince = now;
   else if (!setup.greeted && now - setup.readySince > 900) {
     setup.greeted = true;
+    setup.told = "";
     voice.knock();
-    voice.say([pick("ready")]);
+    voice.say([pick(setup.cautioned ? "ready" : "readyCheck")]);
+    setup.cautioned = true;
+  }
+  // Says what's wrong once the player seems done with setting up, not while the pieces are still coming
+  const trouble = (setup.wrong.length > 0 && setup.wrong.length <= 6) || setup.turned ? setupTrouble() : null;
+  if (trouble && !health.kind && ongoing.size === 0 && pairing === null && watcher.stillFor(now) > 4000 && setup.told !== trouble.key) {
+    setup.told = trouble.key;
+    setup.greeted = false; // so that it also says when it's right
+    voice.trouble();
+    voice.say(trouble.say);
   }
   drawLines(corners, setup.wrong.map(({ square }) => square));
   drawStatus();
@@ -388,6 +457,7 @@ const enter = (id) => {
   on("connection", () => {});
   on("change", () => {});
   show("game");
+  Object.assign(health, { offlineAt: 0, offlineTold: false });
   draw();
 };
 
@@ -456,7 +526,7 @@ const raise = (trouble) => {
     voice.say([pick("wasThat"), ...sayMove(play.typed), pick(ears.state === "on" ? "yesOrNo" : "tapSend")]);
   } else if (kind === "lost") {
     ask({ picked: squares[0] });
-    voice.say([pick("lost"), sayPieceFrom(pieceName(trouble.piece), squareName(squares[0])), pick(ears.state === "on" ? "sayWhere" : "tapSquare")]);
+    voice.say([pick("lost"), sayPieceFrom(pieceName(trouble.piece), squareName(squares[0])), pick("tapSquare")]);
   } else if (kind === "theirs") voice.say([pick("notQuite"), ...sayMove(play.todo.move, true)]);
   else if (kind === "illegal") voice.say([sayPieceFrom(pieceName(trouble.piece), squareName(trouble.from)), sayTo(squareName(trouble.to)), pick("illegal"), ...(game.board.position.isCheck() ? [pick("inCheck")] : [])]);
   else voice.say([pick("look"), ...sayPlaces(squares.slice(0, 2).map(squareName))]);
@@ -467,7 +537,7 @@ const readGame = ({ now, good, corners, update }) => {
     if (now - eyes.goodAt > 5000 && now - eyes.startedAt > 6000 && !play.blind) {
       play.blind = true;
       drawLines(null);
-      if (!game.over) { voice.trouble(); voice.say([pick("blind")]); }
+      if (!game.over) { voice.trouble(); voice.say([pick(tooDark() ? "tooDark" : "blind")]); health.toldAt = now; }
     }
     return;
   }
@@ -475,6 +545,7 @@ const readGame = ({ now, good, corners, update }) => {
     play.blind = false;
     if (!game.over) voice.say([pick("seen")]);
   }
+  health.frame = frameOf(corners);
   const moving = lookAtScene(corners, now, referee.shows);
   if (!game.ready) return;
   const seen = referee.read({ update, moving, now });
@@ -510,6 +581,83 @@ eyes.addEventListener("reading", ({ detail }) => {
 });
 eyes.addEventListener("move", ({ detail }) => { if (game?.myTurn) referee.suggest(detail.uci, performance.now()); });
 eyes.addEventListener("camera-lost", () => { fault = "The camera stopped. Turn it on again."; drawCamera(); drawStatus(); if (screen() === "game") openCamera(); });
+
+/* Is everything working? */
+
+const TROUBLES = {
+  cameraOff: { short: "Camera off", text: "The camera is off." },
+  frozen: { short: "Restarting", text: "The camera stopped. Starting it again." },
+  tooDark: { short: "Too dark", text: "It’s too dark to see the pieces. Turn on a light." },
+  noBoard: { short: "No board", text: "Can’t find the board. Fit all 64 squares in the picture." },
+  cutOff: { short: "Cut off", text: "The board is cut off. Move the phone back a little." },
+  tooLow: { short: "Too low", text: "The phone is too low, so pieces hide each other. Raise it, up to about 45°." },
+  tooFar: { short: "Too far", text: "The board looks very small. Bring the phone closer." },
+};
+const health = { kind: null, since: 0, toldAt: -Infinity, told: 0, frame: null, readyAt: null, restarts: 0, offlineAt: 0, offlineTold: false };
+const tooDark = () => { const light = eyes.brightness(); return light !== null && light < 24; };
+
+// What keeps the camera from seeing the board properly, or null
+const pictureTrouble = (now) => {
+  if (eyes.stream === null) return "cameraOff";
+  if (!modelReady) return null;
+  health.readyAt ??= now;
+  if (now - Math.max(health.readyAt, eyes.startedAt) < 6000) return null;
+  if (!eyes.flowing) return "frozen";
+  if (now - eyes.goodAt > 4500) return tooDark() ? "tooDark" : "noBoard";
+  return health.frame;
+};
+const frameOf = (corners) => framingOf({ corners, width: eyes.video.videoWidth, height: eyes.video.videoHeight, angle: steepnessOf(corners), lowest: LOWEST });
+
+// Once a second: looks for trouble, and tells the player when it lasts, not more than three times for the same thing
+const checkUp = () => {
+  const now = performance.now(), inGame = screen() === "game" && game?.ready && !game.over;
+  if (document.visibilityState !== "visible" || (!inGame && screen() !== "table")) return;
+  const kind = pictureTrouble(now);
+  if (kind !== health.kind) Object.assign(health, { kind, since: now, told: 0 });
+  if (kind === "frozen" && now - (health.restartAt ?? -Infinity) > 12000) {
+    health.restartAt = now;
+    if (health.restarts++ < 3) voice.say([pick("frozen")]);
+    openCamera();
+  } else if (kind && kind !== "frozen" && (inGame || (kind !== "cameraOff" && pairing === null && ongoing.size === 0))) {
+    // In a game, a board out of sight is announced by readGame first
+    const wait = kind === "cameraOff" ? 2500 : inGame ? 6000 : 3500;
+    if (now - health.since > wait && health.told < 3 && now - health.toldAt > (health.told === 0 ? 8000 : 30000)) {
+      Object.assign(health, { told: health.told + 1, toldAt: now });
+      voice.trouble();
+      voice.say([pick(kind)]);
+    }
+  }
+  if (inGame) {
+    if (game.connected) {
+      if (health.offlineTold) voice.say([pick("online")]);
+      Object.assign(health, { offlineAt: 0, offlineTold: false });
+    } else {
+      health.offlineAt ||= now;
+      if (!health.offlineTold && now - health.offlineAt > 5000) { health.offlineTold = true; voice.trouble(); voice.say([pick("offline")]); }
+    }
+  }
+  drawHealth();
+  if (screen() === "table") drawStatus();
+};
+setInterval(checkUp, 1000);
+
+const drawHealth = () => {
+  const wrong = health.kind ? TROUBLES[health.kind].short : play?.blind ? "No board" : game && !game.connected ? "Offline" : null;
+  const waiting = !wrong && (!modelReady || eyes.goodAt === 0);
+  setText($("health"), wrong ?? (waiting ? "Starting" : play?.trouble ? "Doesn’t match" : "Sees board"));
+  $("health").dataset.ok = wrong || (!waiting && play?.trouble) ? "no" : waiting ? "wait" : "yes";
+};
+
+// Asked whether all is well
+const sayStatus = () => {
+  if (screen() === "table") return voice.say(setupTrouble()?.say ?? [pick("ready")], { now: true });
+  if (health.kind) return voice.say([pick(health.kind)], { now: true });
+  if (play.blind) return voice.say([pick("blind")], { now: true });
+  if (!game.connected) return voice.say([pick("offline")], { now: true });
+  if (play.trouble) return voice.say([pick("look"), ...sayPlaces(play.trouble.squares.slice(0, 2).map(squareName))], { now: true });
+  if (play.todo) return voice.say([pick("reminder"), ...sayMove(play.todo.move, true)], { now: true });
+  voice.say([pick("allGood")], { now: true });
+};
 
 /* A pawn reaching the last rank */
 
@@ -573,10 +721,10 @@ const notThat = () => {
   draw();
 };
 const sendTyped = () => {
-  const { uci, named } = play.typed; // `named`: the player said which piece the pawn becomes
+  const { uci } = play.typed;
   referee.vouch(uci);
   play.typed = play.picked = null;
-  if (uci.length === 5 && !named) choosePiece(uci);
+  if (uci.length === 5) choosePiece(uci);
   else sendSeen(uci);
 };
 
@@ -718,11 +866,6 @@ const ears = new Ears({ vocabulary: VOCABULARY, deaf: () => voice.speaking });
 // A question the app has asked that isn't about a move: what to do on a yes and a no. It goes stale after a while.
 let wondered = null;
 const wonder = (yes, no = () => {}) => { wondered = { yes, no, at: performance.now() }; };
-let choices = null; // the moves that fit what was said, when it was more than one
-let puzzledAt = -Infinity;
-let denied = null; // a spoken move the player said no to: { uci, at }
-
-const piecesOf = (name, color) => placementOf(game.shown.fen).flatMap((symbol, square) => (symbol && pieceName(symbol) === name && pieceColor(symbol) === color ? [squareName(square)] : []));
 const reply = (...keys) => voice.say(keys.map(pick));
 // Asks before doing something that can't be undone
 const askFirst = (key, run) => {
@@ -730,159 +873,65 @@ const askFirst = (key, run) => {
   wonder(run, () => reply("never"));
 };
 
-const talkOver = (move) => {
-  wondered = choices = null;
-  Object.assign(play, { typed: move, picked: null, prompted: null });
-  voice.say([...sayMove(move, move.ambiguous), pick("sendIt")]);
-};
-const hearMove = (fits, text) => {
-  if (!game?.ready || game.over) return reply("cantNow");
-  if (!game.myTurn) return reply("notYours");
-  const ways = new Set(fits.map(({ from, to }) => from + to));
-  if (ways.size === 0) return reply("noSuchMove");
-  if (ways.size > 1) {
-    choices = { fits, at: performance.now() };
-    return reply("whichOne");
-  }
-  const named = fits.length === 1 && fits[0].promotion !== null && /promote|becomes/.test(text);
-  talkOver({ ...fits[0], named });
-};
+const showWords = () => { if (!document.querySelector("dialog[open]")) $("words").showModal(); };
 
 const hear = (text) => {
-  const now = performance.now();
-  if (wondered && now - wondered.at > 30000) wondered = null;
-  if (choices && now - choices.at > 30000) choices = null;
+  const said = understand(text);
   const inGame = screen() === "game" && game !== null;
-  if (!inGame && screen() !== "table") return;
-  if (inGame && play.choosing) {
-    const name = /\b(queen|rook|castle|bishop|knight|horse)\b/.exec(text)?.[1];
-    return name && play.choose?.({ castle: "rook", horse: "knight" }[name] ?? name);
-  }
-  const asking = wondered !== null || (inGame && play.typed !== null);
-  const moves = inGame && game.myTurn ? candidatesOf(game.board).map(({ uci }) => describeMove(game.board, uci)) : [];
-  const from = inGame && play.picked !== null && game.myTurn ? squareName(play.picked) : null;
-  // "The one on b1", "b"
-  if (inGame && choices && game.myTurn) {
-    const spot = /\b([a-h])(?: (one|two|three|four|five|six|seven|eight))?\b(?!.*\b[a-h]\b)/.exec(text);
-    const rank = spot?.[2] && ["one", "two", "three", "four", "five", "six", "seven", "eight"].indexOf(spot[2]) + 1;
-    const fits = spot ? choices.fits.filter((move) => move.from[0] === spot[1] && (!rank || move.from[1] === String(rank))) : [];
-    if (new Set(fits.map((move) => move.from)).size === 1) return hearMove(fits, text);
-  }
-  let meant = understand(text, { moves, from, asking });
-  // "E" and "A" are easily mixed up. Hearing the same move again after a no means it was the other one.
-  if (meant?.kind === "move" && meant.fits.length === 1 && denied?.uci === meant.fits[0].uci && now - denied.at < 30000) {
-    const other = understand(text.replace(/\b[ae]\b(?=[^ae]*$)/, (letter) => (letter === "a" ? "e" : "a")), { moves, from, asking });
-    if (other?.kind === "move" && other.fits.length > 0) meant = other;
-  }
-  if (meant === null) return;
-  const left = inGame && game.ready && !game.over;
-  const mine = game;
-  const run = {
-    yes: () => {
-      const question = wondered;
-      wondered = null;
-      if (question) question.yes();
-      else if (inGame && play.typed && game.myTurn) sendTyped();
+  if (said === null || (!inGame && screen() !== "table")) return;
+  if (wondered && performance.now() - wondered.at > 30000) wondered = null;
+  if (PROMOTIONS.includes(said)) return play?.choosing && inGame ? play.choose?.(said) : undefined;
+  if ($("words").open) $("words").close();
+  // Asking for something to be said ends the quiet
+  if (!voice.on && ["repeat", "time", "status", "help"].includes(said)) { voice.on = true; drawSound(); }
+  const mine = game, on = inGame && mine.ready && !mine.over;
+  const answer = (yes) => {
+    const question = wondered;
+    wondered = null;
+    if (question) return yes ? question.yes() : question.no();
+    if (!inGame || !play.typed || !mine.myTurn) return;
+    if (yes) sendTyped();
+    else if (play.typed === play.prompted?.typed) notThat();
+    else play.typed = null;
+  };
+  ({
+    yes: () => answer(true),
+    no: () => answer(false),
+    // The same as pressing Play
+    play: () => {
+      if (on || pairing !== null) return reply("cantNow");
+      if (inGame) return mine.over ? leaveGame() : undefined;
+      if ($("start").disabled) return reply("setUpFirst");
+      if (prefs.rival === "friend") return reply("tapPlay"); // it would write to somebody
+      if (prefs.rival === "anyone") return askFirst("askStranger", () => { if (screen() === "table" && pairing === null) tryStart(); });
+      if (setupTrouble() === null || setup.insist === setupTrouble().key) reply("starting");
+      tryStart();
     },
-    no: () => {
-      const question = wondered;
-      wondered = null;
-      choices = null;
-      if (question) return question.no();
-      if (!inGame || !play.typed) return;
-      if (play.typed === play.prompted?.typed) return notThat();
-      denied = { uci: play.typed.uci, at: now };
-      play.typed = null;
-      reply("never");
-    },
-    move: () => (inGame ? hearMove(meant.fits, text) : reply("setUpFirst")),
-    again: () => (inGame ? sayAgain() : reply("help")),
-    turn: () => (left ? reply(game.turn === game.color ? "yours" : "theirs") : reply("cantNow")),
+    repeat: () => (inGame ? sayAgain() : sayStatus()),
     time: () => {
-      const ms = left ? game.left(meant.mine === (game.color === "white") ? "white" : "black") : undefined;
-      if (ms === undefined) reply("cantNow");
-      else if (ms === null) reply("noClock");
-      else voice.say(sayTime(meant.mine, ms));
+      const left = on ? mine.left(mine.color) : undefined;
+      if (left === undefined) reply("cantNow");
+      else if (left === null) reply("noClock");
+      else voice.say(sayTime(left));
     },
-    who: () => (inGame && game.ready ? voice.say(sayOpponent()) : reply("cantNow")),
-    chat: () => (inGame && game.said ? voice.say(sayChat(game.said.text)) : reply("nothingSaid")),
-    inCheck: () => (left ? reply(game.myTurn && game.board.position.isCheck() ? "inCheck" : "notInCheck") : reply("cantNow")),
-    where: () => {
-      if (!left) return reply("cantNow");
-      const color = meant.mine === (game.color === "white") ? "white" : "black";
-      const squares = piecesOf(meant.piece, color);
-      if (squares.length === 0) reply("gone");
-      else voice.say([sayOwner(meant.mine, meant.piece, squares.length > 1), ...sayPlaces(squares)]);
-    },
-    whatsOn: () => {
-      if (!left) return reply("cantNow");
-      const symbol = placementOf(game.shown.fen)[squareIndex(meant.square)];
-      if (symbol) voice.say([sayWhose(pieceColor(symbol) === game.color, pieceName(symbol))]);
-      else reply("emptySquare");
-    },
+    status: () => sayStatus(),
     draw: () => {
-      if (!left) return reply("cantNow");
-      if (game.draw === "them") return run.acceptDraw();
+      if (!on) return reply("cantNow");
+      if (mine.draw === "them") return offer("drawOffered", () => game === mine && mine.draw === "them", (yes) => act(lichess.answerDraw(mine.id, yes)));
       askFirst("askDraw", () => { if (game === mine && !mine.over) { act(lichess.answerDraw(mine.id, true)); reply("drawSent"); } });
     },
-    acceptDraw: () => {
-      if (!left || game.draw !== "them") return reply("cantNow");
-      offer("drawOffered", () => game === mine && mine.draw === "them", (yes) => act(lichess.answerDraw(mine.id, yes)));
-    },
-    declineDraw: () => {
-      if (!left || game.draw !== "them") return reply("never");
-      act(lichess.answerDraw(game.id, false));
-      reply("okay");
-    },
-    takeback: () => {
-      if (!left || !game.ucis.some((_, i) => (i % 2 === 0) === (game.color === "white"))) return reply("cantNow");
+    undo: () => {
+      if (!on || !mine.ucis.some((_, i) => (i % 2 === 0) === (mine.color === "white"))) return reply("cantNow");
       askFirst("askTakeback", () => { if (game === mine && !mine.over) { act(lichess.answerTakeback(mine.id, true)); reply("takebackSent"); } });
     },
     resign: () => {
-      if (!left) return reply("cantNow");
+      if (!on) return reply("cantNow");
       askFirst("askResign", () => { if (game === mine && !mine.over) act(mine.ucis.length < 2 ? lichess.abort(mine.id) : lichess.resign(mine.id)); });
     },
-    boardRight: () => {
-      if (!left || !play.trouble) return reply("okay");
-      referee.trust([...play.trouble.squares, ...referee.wrong.map(({ square }) => square)]);
-      play.trouble = null;
-      unask();
-      reply("okay");
-    },
-    flip: () => { openCamera(prefs.facing === "user" ? "environment" : "user"); },
-    quiet: () => { reply("quiet"); setTimeout(() => { voice.on = false; keep({ voice: false }); }, 100); },
-    stopListening: () => { reply("okay"); ears.stop(); },
-    help: () => reply("help"),
-    noHints: () => reply("noHints"),
-    thanks: () => reply("welcome"),
-    hello: () => reply("greeting"),
-    continue: () => {
-      const latest = [...ongoing.values()].sort((a, b) => Number(b.isMyTurn) - Number(a.isMyTurn))[0];
-      if (inGame || !latest) return reply("cantNow");
-      if (eyes.stream === null) openCamera();
-      enter(latest.gameId);
-    },
-    start: () => {
-      if (inGame ? !game.over : pairing !== null) return reply("cantNow");
-      if (inGame) return leaveGame();
-      const { rival, level, time, color } = meant;
-      keep({ rival: rival ?? prefs.rival, level: level ?? prefs.level, time: TIMES.some(({ id }) => id === time) ? time : prefs.time, color: color ?? prefs.color });
-      if (prefs.rival === "anyone" && !TIMES_WITH_STRANGERS.includes(prefs.time)) keep({ time: "15+10" });
-      drawForm();
-      if ($("start").disabled) return reply("setUpFirst");
-      if (prefs.rival === "friend") return reply("tapPlay");
-      if (prefs.rival === "anyone") return askFirst("askStranger", () => { if (screen() === "table" && pairing === null) startGame(); });
-      reply("starting");
-      startGame();
-    },
-    unclear: () => {
-      // Once in a while only: it may not have been meant for the app at all
-      if (now - puzzledAt < 12000) return;
-      puzzledAt = now;
-      reply("whatNow");
-    },
-  };
-  run[meant.kind]?.();
+    // For now only: misheard, it shouldn't leave the next game silent
+    quiet: () => { reply("quiet"); setTimeout(() => { voice.on = false; drawSound(); }, 100); },
+    help: () => { showWords(); reply("help"); },
+  })[said]();
   draw();
 };
 
@@ -892,7 +941,7 @@ const drawEars = () => {
   for (const id of ["talk", "talk-table"]) $(id).setAttribute("aria-pressed", String(state !== "off"));
   document.body.dataset.ears = state;
   setText($("talk"), state === "off" ? "Talk" : state === "starting" ? "Loading" : heardText || "Listening");
-  setText($("talk-table"), state === "off" ? "Talk to it" : state === "starting" ? "Loading, 28 MB the first time" : heardText || "Listening. Say “start” or “help”");
+  setText($("talk-table"), state === "off" ? "Talk to it" : state === "starting" ? "Loading, 28 MB the first time" : heardText || "Listening. Say “play” or “help”");
 };
 ears.addEventListener("state", drawEars);
 ears.addEventListener("heard", ({ detail: { text } }) => {
@@ -908,8 +957,11 @@ const toggleEars = async () => {
   voice.unlock();
   if (ears.state !== "off") return ears.stop();
   try {
-    await ears.start(voice.audio);
-    if (ears.state === "on") reply("listening");
+    await ears.start();
+    if (ears.state !== "on") return;
+    reply("listening");
+    // The first time, show what can be said
+    if (!prefs.knowsWords) { keep({ knowsWords: true }); showWords(); }
   } catch (error) {
     console.error(error);
     const text = error?.name === "NotAllowedError" ? "The microphone is blocked for this page. Allow it in your browser’s settings for this site." : "Listening didn’t start. Check your connection and try again.";
@@ -918,6 +970,8 @@ const toggleEars = async () => {
 };
 $("talk").addEventListener("click", toggleEars);
 $("talk-table").addEventListener("click", toggleEars);
+$("words-list").append(...COMMANDS.flatMap(({ word, does }) => [make("dt", { textContent: word }), make("dd", { textContent: does })]), make("dt", { textContent: "yes / no" }), make("dd", { textContent: "Answer when it asks you something" }));
+$("show-words").addEventListener("click", showWords);
 
 /* Buttons */
 
@@ -939,8 +993,10 @@ $("menu").addEventListener("close", () => {
     draw: () => act(lichess.answerDraw(game.id, true)),
     takeback: () => act(lichess.answerTakeback(game.id, true)),
     resign: () => act(early ? lichess.abort(game.id) : lichess.resign(game.id)),
-    voice: () => { voice.on = !voice.on; keep({ voice: voice.on }); voice.on ? voice.say([pick("hello")]) : voice.quiet(); },
+    voice: () => { voice.on = !voice.on; keep({ voice: voice.on }); voice.on ? voice.say([pick("hello")]) : voice.quiet(); drawSound(); },
+    status: sayStatus,
     speaker: otherVoice,
+    words: showWords,
     chat: () => { keep({ chat: !prefs.chat }); voice.say([pick(prefs.chat ? "chatOn" : "chatOff")]); },
     echo: () => { keep({ echo: !prefs.echo }); voice.say([pick(prefs.echo ? "echoOn" : "echoOff")]); },
     flip: () => openCamera(prefs.facing === "user" ? "environment" : "user"),
@@ -973,9 +1029,13 @@ const sayAgain = () => {
   const their = play?.todo?.move ?? (game?.last && game.last.color !== game.color ? game.last : null);
   if (their) voice.say(sayMove(their, true), { now: true });
   else if (game?.last) voice.say([pick("youPlayed"), ...sayMove(game.last)], { now: true });
-  else voice.say([pick(game?.color ?? "whatNow")], { now: true });
+  else if (game) voice.say([pick(game.color)], { now: true });
 };
-$("again").addEventListener("click", () => { voice.unlock(); sayAgain(); });
+$("again").addEventListener("click", () => {
+  voice.unlock();
+  if (!voice.on) { voice.on = true; keep({ voice: true }); drawSound(); }
+  sayAgain();
+});
 const otherVoice = async () => {
   voice.unlock();
   voice.quiet();
@@ -1015,7 +1075,7 @@ form.addEventListener("input", () => {
   if (prefs.rival === "anyone" && !TIMES_WITH_STRANGERS.includes(prefs.time)) keep({ time: "15+10" });
   drawForm();
 });
-form.addEventListener("submit", (event) => { event.preventDefault(); startGame(); });
+form.addEventListener("submit", (event) => { event.preventDefault(); tryStart(); });
 
 // A phone call or another app stops the camera; pick it up again on the way back
 document.addEventListener("visibilitychange", () => {
@@ -1038,6 +1098,7 @@ const drawScenes = () => {
 new ResizeObserver(drawScenes).observe(document.body);
 
 drawForm();
+drawSound();
 let problem = "";
 try { await lichess.finishSignIn(); } catch (error) { problem = error instanceof lichess.LichessError || error instanceof TypeError ? lichess.explain(error) : error.message; }
 if (lichess.me()) openTable();

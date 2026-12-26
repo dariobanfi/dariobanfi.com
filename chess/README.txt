@@ -11,15 +11,14 @@ stay on the phone. The only things it talks to are Lichess, and the two places i
 Talking to it
 -------------
 
-Tap Talk. Then say a move ("knight f3", "takes e5", "castle king side"), "what did they play", "how much time do I have",
-"where is my queen", "what's on e5", "who am I playing", "what did they write", "offer a draw", "take that back", "resign",
-"be quiet", or before a game "play the computer, level 3, five plus five". It asks before it sends a move, a draw offer, a
-takeback or a resignation.
+Tap Talk, then say one word: play, repeat, time, status, draw, undo, resign, quiet or help, and yes or no when it asks. Only a
+word on its own counts. It asks before a draw offer, a takeback or a resignation. Moves come from the camera, not the voice:
+"e" and "a" are too easily mixed up. js/talk.js has the list.
 
 The voice
 ---------
 
-Every sentence is a few recordings played one after another. js/lines.js lists them all, and voice/NAME-1.bin and .json hold
+Every sentence is a few recordings played one after another. js/lines.js lists them all, and voice/NAME-3.bin and .json hold
 them for one voice: the .json gives where each piece starts in the .bin and how long it is, as MP3. To add a voice, record
 everyLine() and add its name to SPEAKERS in js/voice.js. Names and free text in the chat are read by the phone's own voice.
 

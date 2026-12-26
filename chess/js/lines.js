@@ -7,6 +7,7 @@ const cap = (text) => text[0].toUpperCase() + text.slice(1);
 // Several wordings of the same thing, so it doesn't sound like a machine. The first is the plainest.
 export const LINES = {
   ready: ["I can see the board, and everyone’s in place.", "All thirty-two pieces, present and correct.", "Lovely, the board’s all set."],
+  readyCheck: ["I see all thirty-two pieces. Just make sure the king and queen aren’t swapped, I can’t tell them apart."],
   white: ["You have white, so it’s your move.", "You’ve got white. Off you go."],
   black: ["You have black. Let’s see what they do.", "You’ve got black, so sit back for a second."],
   back: ["Welcome back."],
@@ -19,13 +20,10 @@ export const LINES = {
   wasThat: ["Was that your move?", "Did I get that right?"],
   tapSend: ["If so, tap Send."],
   yesOrNo: ["Yes or no?"],
-  sendIt: ["Shall I send it?"],
   lost: ["I lost sight of a piece."],
   tapSquare: ["Tap the square it’s on now."],
-  sayWhere: ["Where is it now?"],
   illegal: ["isn’t a legal move."],
   inCheck: ["You’re in check."],
-  notInCheck: ["No, your king is safe for now."],
   look: ["Something looks off"],
   blind: ["I can’t see the whole board.", "I’ve lost sight of the board."],
   seen: ["There it is. I can see the board again."],
@@ -61,23 +59,12 @@ export const LINES = {
 
   // When talked to
   listening: ["I’m listening.", "Go ahead, I’m all ears."],
-  whatNow: ["Sorry, I didn’t catch that.", "Say that again?"],
-  help: ["Say a move, like knight F3. Or ask me what they played, how much time you have, or where a piece is. You can also say offer a draw, take it back, or resign."],
-  noHints: ["That I can’t tell you, it would be cheating. You’ve got this."],
-  welcome: ["Any time.", "You’re welcome."],
-  greeting: ["Hey! Good to see you."],
-  okay: ["Okay.", "Sure.", "Will do."],
+  help: ["Just say one word: play, repeat, time, status, draw, undo, resign, quiet, or help. When I ask you something, say yes or no."],
   never: ["Okay, never mind."],
-  notYours: ["Hang on, it’s their move."],
-  noSuchMove: ["I can’t find a legal move like that."],
-  whichOne: ["Which one? Say the square it’s on."],
   noClock: ["There’s no clock in this game."],
   youHave: ["You have"],
-  theyHave: ["They have"],
   underMinute: ["less than ten seconds"],
   overHour: ["more than an hour"],
-  emptySquare: ["That square is empty."],
-  gone: ["That one’s off the board."],
   askDraw: ["Offer them a draw?"],
   askResign: ["Resign? Are you sure?"],
   askTakeback: ["Ask them to take your move back?"],
@@ -95,9 +82,24 @@ export const LINES = {
   computer: ["You’re playing the computer."],
   wantsToPlay: ["wants to play you."],
   theySay: ["They say"],
-  nothingSaid: ["They haven’t written anything."],
   chatOn: ["Okay, I’ll read the chat too."],
   chatOff: ["Okay, I won’t read the chat."],
+
+  // What's wrong with the setup, the picture or the connection
+  setupWrong: ["The setup isn’t right yet."],
+  swapped: ["Two pieces look swapped"],
+  tooMany: ["There’s a piece too many"],
+  turned: ["The board is turned the wrong way. White needs a light square in the right corner."],
+  noBoard: ["I can’t find the board. Get all sixty-four squares in the picture."],
+  cutOff: ["The board is cut off. Move the phone back a little."],
+  tooLow: ["The phone is too low, so the pieces hide each other. Raise it a bit."],
+  tooFar: ["The board looks very small. Bring the phone closer."],
+  tooDark: ["It’s too dark for me to see the pieces."],
+  frozen: ["The camera stopped. I’m starting it again."],
+  cameraOff: ["The camera is off."],
+  allGood: ["Everything’s working. I can see the board, and it matches the game."],
+  offline: ["The connection to Lichess dropped."],
+  online: ["We’re back online."],
 };
 
 // What most people write in a chess chat, Lichess's own ready-made messages first
@@ -148,12 +150,11 @@ export const sayMove = (move, full = false) => {
 export const sayPieceFrom = (name, square) => `${who(name)} from ${at(square)}`;
 export const sayTo = (square) => `to ${at(square)}.`;
 export const sayPlaces = (squares) => squares.flatMap((square, i) => [...(i > 0 ? ["and"] : []), `on ${at(square)}.`]);
-export const sayOwner = (mine, name, many = false) => `${mine ? "Your" : "Their"} ${name}${many ? "s are" : " is"}`;
-export const sayWhose = (mine, name) => `That’s ${mine ? "your" : "their"} ${name}.`;
+export const sayBelongs = (name, square) => [`The ${name} belongs`, `on ${at(square)}.`];
 
 // A clock, as roughly as a person would say it
-export const sayTime = (mine, ms) => {
-  const start = pick(mine ? "youHave" : "theyHave");
+export const sayTime = (ms) => {
+  const start = pick("youHave");
   const seconds = Math.floor(ms / 1000);
   if (seconds < 10) return [start, ...LINES.underMinute];
   if (seconds >= 3600) return [start, ...LINES.overHour];
@@ -174,8 +175,7 @@ export const everyLine = () => {
   }
   for (const side of ["king", "queen"]) add(`Castles ${side} side.`);
   for (const piece of PIECES) {
-    add(`takes the ${piece}`);
-    for (const mine of [true, false]) add(sayOwner(mine, piece), sayOwner(mine, piece, true), sayWhose(mine, piece));
+    add(`takes the ${piece}`, `The ${piece} belongs`);
   }
   for (const piece of ["knight", "bishop", "rook", "queen"]) add(`and becomes a ${piece}.`);
   for (let i = 1; i < 60; i++) add(`${i} ${i === 1 ? "minute" : "minutes"}`);

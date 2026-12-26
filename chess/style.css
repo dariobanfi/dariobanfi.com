@@ -98,7 +98,7 @@ h1 { font-size: clamp(31px, 9.6vw, 52px); font-weight: 200; letter-spacing: .13e
   grid-template: "them them" auto "signal signal" minmax(0, 1fr) "board board" auto "me me" auto "cam tools" auto / 118px minmax(0, 1fr); }
 [data-screen=game] .play { display: contents; }
 [data-screen=game] .camera { display: block; grid-area: cam; height: calc(100px + var(--bottom)); margin-left: 14px; margin-block: 0 10px; background: none; }
-[data-screen=game] .camera video, [data-screen=game] .camera #lines { height: 88px; object-fit: contain; object-position: left center; }
+[data-screen=game] .camera video, [data-screen=game] .camera #lines { height: 88px; } /* both centred, or the outline drifts off the board */
 [data-screen=game] .cover { background: none; } [data-screen=game] .cover .go { font-size: 11px; padding: 6px; }
 [data-screen=game] .cover .view { display: none; }
 [data-screen=game] .camtools { display: none; }
@@ -200,3 +200,17 @@ dialog .note { text-align: center; padding-top: 10px; }
   .choice { flex-wrap: wrap; }
   .pitch { gap: 14px; padding-top: 22px; }
 }
+
+/* Whether it can see the board and be heard */
+.health { display: none; }
+[data-screen=game] .health { position: absolute; left: 0; bottom: calc(12px + var(--bottom)); display: flex; align-items: center; gap: 5px; max-width: 100%; padding: 3px 6px; background: var(--paper); font: 500 10px/1.2 var(--mono); text-transform: uppercase; white-space: nowrap; }
+.health::before { content: ""; width: 7px; height: 7px; border-radius: 50%; background: var(--oxblood); }
+.health[data-ok=yes]::before { background: #2f7d4f; }
+.health[data-ok=wait]::before { background: var(--honey); }
+#unmute { position: fixed; z-index: 5; inset: calc(6px + var(--top)) 12px auto; min-height: 48px; background: var(--oxblood); border-color: var(--oxblood); color: #fff; }
+[data-voice=off] #again { background: var(--honey); border-color: var(--honey); }
+
+#words-list { display: grid; grid-template-columns: max-content 1fr; margin: 0; border-top: 1px solid var(--rule); }
+#words-list > * { margin: 0; padding: 7px 0; border-bottom: 1px solid var(--rule); font-size: 16px; line-height: 1.25; }
+#words-list dt { padding-right: 18px; font: 600 14px/20px var(--mono); }
+#words-list dd { color: var(--quiet); }

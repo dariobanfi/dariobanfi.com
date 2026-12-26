@@ -74,7 +74,7 @@ export class Eyes extends EventTarget {
   }
 
   #read(detection) {
-    const now = performance.now();
+    const now = (this.readAt = performance.now());
     const good = isGood(detection.board);
     if (good) this.goodAt = now;
     this.#tell("reading", { now, good, corners: good ? detection.board.corners : null, update: detection.update });
@@ -93,6 +93,23 @@ export class Eyes extends EventTarget {
     return Uint8Array.from({ length: size * size }, (_, i) => (data[4 * i] * 3 + data[4 * i + 1] * 6 + data[4 * i + 2]) / 10);
   }
 
+  // Whether the picture is still coming in. Call it about once a second.
+  get flowing() {
+    const now = performance.now(), { currentTime } = this.video;
+    if (currentTime !== this.lastFrame) Object.assign(this, { lastFrame: currentTime, frameAt: now });
+    return now - Math.min(this.frameAt ?? now, this.readAt ?? now) < 4500;
+  }
+
+  // How bright the whole picture is, from 0 to 255
+  brightness() {
+    const { videoWidth: width, videoHeight: height } = this.video;
+    if (!width) return null;
+    const picture = this.picture({ x: 0, y: 0, width, height });
+    let sum = 0;
+    for (let i = 0; i < picture.length; i += 37) sum += picture[i];
+    return sum / Math.ceil(picture.length / 37);
+  }
+
   async openCamera(facing = this.facing, deviceId) {
     this.closeCamera();
     this.facing = facing;
@@ -101,7 +118,7 @@ export class Eyes extends EventTarget {
     if (!navigator.mediaDevices?.getUserMedia) throw new DOMException("No camera here", "NotSupportedError");
     const stream = await navigator.mediaDevices.getUserMedia({ audio: false, video: { ...which, ...size } });
     this.stream = stream;
-    this.startedAt = performance.now();
+    this.startedAt = this.readAt = this.frameAt = performance.now();
     const [track] = stream.getVideoTracks();
     // Another app or a call can take the camera away
     track.addEventListener("ended", () => { if (this.stream === stream) { this.closeCamera(); this.#tell("camera-lost"); } });
