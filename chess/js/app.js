@@ -2,7 +2,10 @@
 import * as lichess from "./lichess.js";
 import { LiveGame, outcomeOf } from "./game.js";
 import { Eyes } from "./eyes.js";
-import { Voice } from "./voice.js";
+import { SPEAKERS, Voice } from "./voice.js";
+import { pick, sayChat, sayMove, sayName, sayOutcome, sayOwner, sayPieceFrom, sayPlaces, sayTime, sayTo, sayWhose } from "./lines.js";
+import { Ears } from "./ears.js";
+import { understand, VOCABULARY } from "./talk.js";
 import { Referee } from "./referee.js";
 import { SceneWatch } from "./hand.js";
 import { BoardView } from "./board.js";
@@ -31,7 +34,7 @@ const TIMES = [
 // On a physical board Lichess only pairs strangers for rapid games or slower, and always with a clock. Rapid starts at 8 minutes,
 // counting the starting time plus 40 increments, so 5+5 is in and 5+3 is out.
 const TIMES_WITH_STRANGERS = ["5+5", "10+5", "15+10", "30+20"];
-const prefs = { rival: "computer", level: 3, time: "15+10", color: "white", rated: false, friend: "", facing: "environment", voice: true, echo: false };
+const prefs = { rival: "computer", level: 3, time: "15+10", color: "white", rated: false, friend: "", facing: "environment", voice: true, echo: false, chat: true, speaker: SPEAKERS[0] };
 try { Object.assign(prefs, JSON.parse(localStorage.getItem("woodpusher.prefs"))); } catch { /* first visit */ }
 const keep = (changes) => {
   Object.assign(prefs, changes);
@@ -40,6 +43,7 @@ const keep = (changes) => {
 
 const voice = new Voice();
 voice.on = prefs.voice;
+const loadVoice = () => voice.use(SPEAKERS.includes(prefs.speaker) ? prefs.speaker : SPEAKERS[0]).catch((error) => console.error(error));
 const eyes = new Eyes($("cam"));
 const scene = new SceneWatch();
 const referee = new Referee(scene);
@@ -187,7 +191,7 @@ const readTable = ({ now, good, corners, update }) => {
   else if (!setup.greeted && now - setup.readySince > 900) {
     setup.greeted = true;
     voice.knock();
-    voice.say("I can see the board. All the pieces are in place.");
+    voice.say([pick("ready")]);
   }
   drawLines(corners, setup.wrong.map(({ square }) => square));
   drawStatus();
@@ -242,7 +246,8 @@ const hearEvent = (event) => {
     const { challenge } = event;
     if (challenge.challenger?.id === lichess.me()?.id || challenge.variant.key !== "standard" || event.compat?.board === false) return;
     invites.set(challenge.id, challenge);
-    voice.say(`${challenge.challenger.name} wants to play you.`);
+    voice.say([...(challenge.challenger?.name ? [sayName(challenge.challenger.name), pick("wantsToPlay")] : [pick("invited")]), ...(ears.state === "on" ? [pick("yesOrNo")] : [])]);
+    wonder(() => invites.has(challenge.id) && answer(challenge, true), () => invites.has(challenge.id) && answer(challenge, false));
   } else if (event.type === "challengeCanceled") {
     invites.delete(event.challenge.id);
   } else if (event.type === "challengeDeclined" && pairing?.friend) {
@@ -267,6 +272,7 @@ const openTable = () => {
   drawCamera();
   drawStatus();
   loadModel();
+  if (voice.speaker === null) loadVoice();
 };
 
 const chosenTime = () => {
@@ -324,6 +330,7 @@ const freshPlay = () => ({
   toldAt: -Infinity,
   blind: false, // the camera has lost the board
   choosing: false, // picking a piece for a pawn
+  choose: null, // and how to, by the piece’s name
   picked: null, // a square tapped on the screen
   typed: null, // a move tapped on the screen, waiting for "Send"
   prompted: null, // the two above as the app itself filled them in, to ask about a move the camera saw only part of
@@ -343,39 +350,41 @@ const enter = (id) => {
     view.setSide(mine.color);
     eyes.begin({ start: mine.start, moves: mine.board.moves, color: mine.color });
     afterMove();
-    const them = mine.opponent.computer ? "the computer" : mine.opponent.name;
     if (mine.over) return;
-    if (mine.ucis.length === 0) voice.say(mine.color === "white" ? "You have white. Your move." : `You have black. Waiting for ${them}.`);
+    if (mine.ucis.length < 2) voice.say(sayOpponent());
+    if (mine.ucis.length === 0) voice.say([pick(mine.color)]);
     else if (mine.last.color !== mine.color) announce();
-    else voice.say(`Back in the game. Waiting for ${them}.`);
+    else voice.say([pick("back"), pick("theirs")]);
   });
   on("moves", ({ fresh }) => {
     afterMove();
     if (mine.last.color !== mine.color) announce();
   });
-  on("takeback", () => { afterMove({ first: true }); voice.say("Move taken back. Put the pieces back."); });
+  on("takeback", () => { afterMove({ first: true }); voice.say([pick("takenBack")]); });
   on("sending", ({ move }) => {
     afterMove();
     play.problem = "";
     voice.sent();
-    if (prefs.echo) voice.say(moveInWords(move));
+    if (prefs.echo) voice.say(sayMove(move));
+    if (move.takenName === "queen") remark("tookQueen");
   });
   on("rejected", ({ move, error }) => {
     play.problem = `Lichess didn’t take ${move.san}. ${lichess.explain(error)}`;
     voice.trouble();
-    voice.say(`Lichess didn’t take ${moveInWords(move)}.`);
+    voice.say([pick("refused")]);
     // It still stands on the board, and would only be sent again
     afterMove({ first: true });
   });
   on("refused", ({ error }) => { play.problem = lichess.explain(error); });
   on("offers", ({ draw: offered, takeback }) => {
-    if (offered && mine.draw === "them") voice.say("Your opponent offers a draw.");
-    if (takeback && mine.takeback === "them") voice.say("Your opponent asks to take back a move.");
+    if (offered && mine.draw === "them") offer("drawOffered", () => mine.draw === "them", (yes) => act(lichess.answerDraw(mine.id, yes)));
+    if (takeback && mine.takeback === "them") offer("takebackAsked", () => mine.takeback === "them", (yes) => act(lichess.answerTakeback(mine.id, yes)));
   });
   on("over", () => {
-    const { title, detail } = outcomeOf(mine);
-    voice.say(`${title}. ${detail}`);
+    wondered = null;
+    voice.say(sayOutcome(outcomeOf(mine), mine.status));
   });
+  on("chat", ({ text }) => { if (prefs.chat) voice.say(sayChat(text), { chat: true }); });
   on("connection", () => {});
   on("change", () => {});
   show("game");
@@ -397,7 +406,9 @@ const announce = () => {
   play.before = placementOf(boardAfter(game.start, game.ucis.slice(0, -1)).fen);
   play.todo = { move: game.last, at: performance.now(), reminders: 0 };
   referee.expect({ wanted: placementOf(game.board.fen), candidates: referee.candidates, before: play.before });
-  voice.say(moveInWords(game.last));
+  voice.say(sayMove(game.last));
+  if (game.last.takenName === "queen") remark("lostQueen");
+  else if (game.last.promotion === "queen" && !game.last.mate) remark("newQueen");
 };
 
 const sendSeen = (uci) => {
@@ -405,7 +416,17 @@ const sendSeen = (uci) => {
   draw();
 };
 
-const squaresInWords = (squares) => list(squares.map((s) => squareName(s).toUpperCase()), 2);
+const sayOpponent = () => (game.opponent.computer ? [pick("computer")] : [pick("against"), sayName(game.opponent.name)]);
+// Something to say about a move that plainly mattered. Not when the clock is short, and not every time.
+const remark = (key) => {
+  const left = game.left(game.color);
+  if ((left === null || left > 60000) && Math.random() < 0.7) voice.say([pick(key)]);
+};
+// The opponent offers something, which can be answered aloud
+const offer = (key, still, reply) => {
+  voice.say([pick(key), ...(ears.state === "on" ? [pick("yesOrNo")] : [])]);
+  wonder(() => still() && reply(true), () => still() && reply(false));
+};
 
 // Takes back the app's own question about a move, unless the player has tapped something else since
 const unask = () => {
@@ -431,13 +452,14 @@ const raise = (trouble) => {
   unask();
   if (kind === "guess") {
     ask({ typed: describeMove(game.board, trouble.uci) });
-    voice.say(`Was that your move? ${moveInWords(play.typed)}. If so, tap Send.`);
+    wondered = null;
+    voice.say([pick("wasThat"), ...sayMove(play.typed), pick(ears.state === "on" ? "yesOrNo" : "tapSend")]);
   } else if (kind === "lost") {
     ask({ picked: squares[0] });
-    voice.say(`I lost sight of your ${pieceName(trouble.piece)} from ${squaresInWords(squares)}. Tap the square it’s on now.`);
-  } else if (kind === "theirs") voice.say(`Not quite. ${moveInWords(play.todo.move, true)}.`);
-  else if (kind === "illegal") voice.say(`${cap(pieceName(trouble.piece))} from ${squareName(trouble.from).toUpperCase()} to ${squareName(trouble.to).toUpperCase()} isn’t a legal move.${game.board.position.isCheck() ? " You are in check." : ""}`);
-  else voice.say(`Please check ${squaresInWords(squares)}.`);
+    voice.say([pick("lost"), sayPieceFrom(pieceName(trouble.piece), squareName(squares[0])), pick(ears.state === "on" ? "sayWhere" : "tapSquare")]);
+  } else if (kind === "theirs") voice.say([pick("notQuite"), ...sayMove(play.todo.move, true)]);
+  else if (kind === "illegal") voice.say([sayPieceFrom(pieceName(trouble.piece), squareName(trouble.from)), sayTo(squareName(trouble.to)), pick("illegal"), ...(game.board.position.isCheck() ? [pick("inCheck")] : [])]);
+  else voice.say([pick("look"), ...sayPlaces(squares.slice(0, 2).map(squareName))]);
 };
 
 const readGame = ({ now, good, corners, update }) => {
@@ -445,13 +467,13 @@ const readGame = ({ now, good, corners, update }) => {
     if (now - eyes.goodAt > 5000 && now - eyes.startedAt > 6000 && !play.blind) {
       play.blind = true;
       drawLines(null);
-      if (!game.over) { voice.trouble(); voice.say("I can’t see the whole board."); }
+      if (!game.over) { voice.trouble(); voice.say([pick("blind")]); }
     }
     return;
   }
   if (play.blind) {
     play.blind = false;
-    if (!game.over) voice.say("I can see the board again.");
+    if (!game.over) voice.say([pick("seen")]);
   }
   const moving = lookAtScene(corners, now, referee.shows);
   if (!game.ready) return;
@@ -477,7 +499,7 @@ const readGame = ({ now, good, corners, update }) => {
     // A reminder, in full, for a move that still has to be made on the real board
     if (trouble && todo && now - todo.at > [14000, 45000][todo.reminders]) {
       todo.reminders += 1;
-      voice.say(`Still to do. ${moveInWords(todo.move, true)}.`);
+      voice.say([pick("reminder"), ...sayMove(todo.move, true)]);
     }
   } else raise(trouble);
 };
@@ -507,6 +529,7 @@ const choosePiece = (uci) => {
     if (dialog.open) dialog.close();
     if (game !== mine) return;
     play.choosing = false;
+    play.choose = null;
     if (mine.myTurn) sendSeen(uci.slice(0, 4) + letter);
   };
   const count = () => {
@@ -519,9 +542,10 @@ const choosePiece = (uci) => {
     button.innerHTML = pieceSvg(game.color === "white" ? letter.toUpperCase() : letter);
     return button;
   }));
+  play.choose = (name) => finish(name === "knight" ? "n" : name[0]);
   dialog.oncancel = (event) => event.preventDefault();
   dialog.showModal();
-  voice.say("Which piece? Tap it on the phone, or I take a queen.");
+  voice.say([pick(ears.state === "on" ? "promoteAloud" : "promote")]);
   const timer = setInterval(count, 1000);
   count();
 };
@@ -549,10 +573,10 @@ const notThat = () => {
   draw();
 };
 const sendTyped = () => {
-  const { uci } = play.typed;
+  const { uci, named } = play.typed; // `named`: the player said which piece the pawn becomes
   referee.vouch(uci);
   play.typed = play.picked = null;
-  if (uci.length === 5) choosePiece(uci);
+  if (uci.length === 5 && !named) choosePiece(uci);
   else sendSeen(uci);
 };
 
@@ -600,11 +624,12 @@ const signalNow = () => {
   if (game.myTurn) {
     const late = game.firstMoveBy === null ? "" : "Lichess cancels the game if the first move takes too long.";
     const lastSan = game.last ? `${cap(them)} played ${game.last.san}.` : "";
-    return { signal: "yours", cue: lastSan, big: inWords("words", "Your move"), sub: play.problem || drop || late, actions: offers };
+    return { signal: "yours", cue: lastSan, big: inWords("words", "Your move"), sub: play.problem || drop || written() || late, actions: offers };
   }
-  return { signal: "wait", cue: game.last ? "You played" : "", big: game.last ? inFigures(game.last) : inWords("words", "Get ready"), sub: drop || `Waiting for ${them}.`, actions: offers };
+  return { signal: "wait", cue: game.last ? "You played" : "", big: game.last ? inFigures(game.last) : inWords("words", "Get ready"), sub: drop || written() || `Waiting for ${them}.`, actions: offers };
 };
 
+const written = () => (game.said && performance.now() - game.said.at < 25000 ? `${game.opponent.name}: “${game.said.text}”` : "");
 const act = (promise) => promise.catch((error) => { play.problem = lichess.explain(error); draw(); });
 
 let drawn = "";
@@ -669,13 +694,14 @@ const drawClocks = () => {
   }
   const mine = game.left(game.color);
   if (mine === null || game.over || game.turn !== game.color) return;
-  for (const [limit, words] of [[60000, "One minute left."], [20000, "Twenty seconds."]]) {
-    if (mine < limit && mine > limit - 5000 && !play.warned.has(limit)) { play.warned.add(limit); voice.say(words, { now: true }); }
+  for (const [limit, key] of [[60000, "minute"], [20000, "twenty"]]) {
+    if (mine < limit && mine > limit - 5000 && !play.warned.has(limit)) { play.warned.add(limit); voice.say([pick(key)], { now: true }); }
   }
 };
 setInterval(() => { if (screen() === "game") draw(); }, 250);
 
 const leaveGame = () => {
+  wondered = null;
   game?.stop();
   game = null;
   drawn = "";
@@ -685,11 +711,220 @@ const leaveGame = () => {
   openTable();
 };
 
+/* Talking to it */
+
+const ears = new Ears({ vocabulary: VOCABULARY, deaf: () => voice.speaking });
+
+// A question the app has asked that isn't about a move: what to do on a yes and a no. It goes stale after a while.
+let wondered = null;
+const wonder = (yes, no = () => {}) => { wondered = { yes, no, at: performance.now() }; };
+let choices = null; // the moves that fit what was said, when it was more than one
+let puzzledAt = -Infinity;
+let denied = null; // a spoken move the player said no to: { uci, at }
+
+const piecesOf = (name, color) => placementOf(game.shown.fen).flatMap((symbol, square) => (symbol && pieceName(symbol) === name && pieceColor(symbol) === color ? [squareName(square)] : []));
+const reply = (...keys) => voice.say(keys.map(pick));
+// Asks before doing something that can't be undone
+const askFirst = (key, run) => {
+  reply(key);
+  wonder(run, () => reply("never"));
+};
+
+const talkOver = (move) => {
+  wondered = choices = null;
+  Object.assign(play, { typed: move, picked: null, prompted: null });
+  voice.say([...sayMove(move, move.ambiguous), pick("sendIt")]);
+};
+const hearMove = (fits, text) => {
+  if (!game?.ready || game.over) return reply("cantNow");
+  if (!game.myTurn) return reply("notYours");
+  const ways = new Set(fits.map(({ from, to }) => from + to));
+  if (ways.size === 0) return reply("noSuchMove");
+  if (ways.size > 1) {
+    choices = { fits, at: performance.now() };
+    return reply("whichOne");
+  }
+  const named = fits.length === 1 && fits[0].promotion !== null && /promote|becomes/.test(text);
+  talkOver({ ...fits[0], named });
+};
+
+const hear = (text) => {
+  const now = performance.now();
+  if (wondered && now - wondered.at > 30000) wondered = null;
+  if (choices && now - choices.at > 30000) choices = null;
+  const inGame = screen() === "game" && game !== null;
+  if (!inGame && screen() !== "table") return;
+  if (inGame && play.choosing) {
+    const name = /\b(queen|rook|castle|bishop|knight|horse)\b/.exec(text)?.[1];
+    return name && play.choose?.({ castle: "rook", horse: "knight" }[name] ?? name);
+  }
+  const asking = wondered !== null || (inGame && play.typed !== null);
+  const moves = inGame && game.myTurn ? candidatesOf(game.board).map(({ uci }) => describeMove(game.board, uci)) : [];
+  const from = inGame && play.picked !== null && game.myTurn ? squareName(play.picked) : null;
+  // "The one on b1", "b"
+  if (inGame && choices && game.myTurn) {
+    const spot = /\b([a-h])(?: (one|two|three|four|five|six|seven|eight))?\b(?!.*\b[a-h]\b)/.exec(text);
+    const rank = spot?.[2] && ["one", "two", "three", "four", "five", "six", "seven", "eight"].indexOf(spot[2]) + 1;
+    const fits = spot ? choices.fits.filter((move) => move.from[0] === spot[1] && (!rank || move.from[1] === String(rank))) : [];
+    if (new Set(fits.map((move) => move.from)).size === 1) return hearMove(fits, text);
+  }
+  let meant = understand(text, { moves, from, asking });
+  // "E" and "A" are easily mixed up. Hearing the same move again after a no means it was the other one.
+  if (meant?.kind === "move" && meant.fits.length === 1 && denied?.uci === meant.fits[0].uci && now - denied.at < 30000) {
+    const other = understand(text.replace(/\b[ae]\b(?=[^ae]*$)/, (letter) => (letter === "a" ? "e" : "a")), { moves, from, asking });
+    if (other?.kind === "move" && other.fits.length > 0) meant = other;
+  }
+  if (meant === null) return;
+  const left = inGame && game.ready && !game.over;
+  const mine = game;
+  const run = {
+    yes: () => {
+      const question = wondered;
+      wondered = null;
+      if (question) question.yes();
+      else if (inGame && play.typed && game.myTurn) sendTyped();
+    },
+    no: () => {
+      const question = wondered;
+      wondered = null;
+      choices = null;
+      if (question) return question.no();
+      if (!inGame || !play.typed) return;
+      if (play.typed === play.prompted?.typed) return notThat();
+      denied = { uci: play.typed.uci, at: now };
+      play.typed = null;
+      reply("never");
+    },
+    move: () => (inGame ? hearMove(meant.fits, text) : reply("setUpFirst")),
+    again: () => (inGame ? sayAgain() : reply("help")),
+    turn: () => (left ? reply(game.turn === game.color ? "yours" : "theirs") : reply("cantNow")),
+    time: () => {
+      const ms = left ? game.left(meant.mine === (game.color === "white") ? "white" : "black") : undefined;
+      if (ms === undefined) reply("cantNow");
+      else if (ms === null) reply("noClock");
+      else voice.say(sayTime(meant.mine, ms));
+    },
+    who: () => (inGame && game.ready ? voice.say(sayOpponent()) : reply("cantNow")),
+    chat: () => (inGame && game.said ? voice.say(sayChat(game.said.text)) : reply("nothingSaid")),
+    inCheck: () => (left ? reply(game.myTurn && game.board.position.isCheck() ? "inCheck" : "notInCheck") : reply("cantNow")),
+    where: () => {
+      if (!left) return reply("cantNow");
+      const color = meant.mine === (game.color === "white") ? "white" : "black";
+      const squares = piecesOf(meant.piece, color);
+      if (squares.length === 0) reply("gone");
+      else voice.say([sayOwner(meant.mine, meant.piece, squares.length > 1), ...sayPlaces(squares)]);
+    },
+    whatsOn: () => {
+      if (!left) return reply("cantNow");
+      const symbol = placementOf(game.shown.fen)[squareIndex(meant.square)];
+      if (symbol) voice.say([sayWhose(pieceColor(symbol) === game.color, pieceName(symbol))]);
+      else reply("emptySquare");
+    },
+    draw: () => {
+      if (!left) return reply("cantNow");
+      if (game.draw === "them") return run.acceptDraw();
+      askFirst("askDraw", () => { if (game === mine && !mine.over) { act(lichess.answerDraw(mine.id, true)); reply("drawSent"); } });
+    },
+    acceptDraw: () => {
+      if (!left || game.draw !== "them") return reply("cantNow");
+      offer("drawOffered", () => game === mine && mine.draw === "them", (yes) => act(lichess.answerDraw(mine.id, yes)));
+    },
+    declineDraw: () => {
+      if (!left || game.draw !== "them") return reply("never");
+      act(lichess.answerDraw(game.id, false));
+      reply("okay");
+    },
+    takeback: () => {
+      if (!left || !game.ucis.some((_, i) => (i % 2 === 0) === (game.color === "white"))) return reply("cantNow");
+      askFirst("askTakeback", () => { if (game === mine && !mine.over) { act(lichess.answerTakeback(mine.id, true)); reply("takebackSent"); } });
+    },
+    resign: () => {
+      if (!left) return reply("cantNow");
+      askFirst("askResign", () => { if (game === mine && !mine.over) act(mine.ucis.length < 2 ? lichess.abort(mine.id) : lichess.resign(mine.id)); });
+    },
+    boardRight: () => {
+      if (!left || !play.trouble) return reply("okay");
+      referee.trust([...play.trouble.squares, ...referee.wrong.map(({ square }) => square)]);
+      play.trouble = null;
+      unask();
+      reply("okay");
+    },
+    flip: () => { openCamera(prefs.facing === "user" ? "environment" : "user"); },
+    quiet: () => { reply("quiet"); setTimeout(() => { voice.on = false; keep({ voice: false }); }, 100); },
+    stopListening: () => { reply("okay"); ears.stop(); },
+    help: () => reply("help"),
+    noHints: () => reply("noHints"),
+    thanks: () => reply("welcome"),
+    hello: () => reply("greeting"),
+    continue: () => {
+      const latest = [...ongoing.values()].sort((a, b) => Number(b.isMyTurn) - Number(a.isMyTurn))[0];
+      if (inGame || !latest) return reply("cantNow");
+      if (eyes.stream === null) openCamera();
+      enter(latest.gameId);
+    },
+    start: () => {
+      if (inGame ? !game.over : pairing !== null) return reply("cantNow");
+      if (inGame) return leaveGame();
+      const { rival, level, time, color } = meant;
+      keep({ rival: rival ?? prefs.rival, level: level ?? prefs.level, time: TIMES.some(({ id }) => id === time) ? time : prefs.time, color: color ?? prefs.color });
+      if (prefs.rival === "anyone" && !TIMES_WITH_STRANGERS.includes(prefs.time)) keep({ time: "15+10" });
+      drawForm();
+      if ($("start").disabled) return reply("setUpFirst");
+      if (prefs.rival === "friend") return reply("tapPlay");
+      if (prefs.rival === "anyone") return askFirst("askStranger", () => { if (screen() === "table" && pairing === null) startGame(); });
+      reply("starting");
+      startGame();
+    },
+    unclear: () => {
+      // Once in a while only: it may not have been meant for the app at all
+      if (now - puzzledAt < 12000) return;
+      puzzledAt = now;
+      reply("whatNow");
+    },
+  };
+  run[meant.kind]?.();
+  draw();
+};
+
+let heardText = "", heardTimer;
+const drawEars = () => {
+  const { state } = ears;
+  for (const id of ["talk", "talk-table"]) $(id).setAttribute("aria-pressed", String(state !== "off"));
+  document.body.dataset.ears = state;
+  setText($("talk"), state === "off" ? "Talk" : state === "starting" ? "Loading" : heardText || "Listening");
+  setText($("talk-table"), state === "off" ? "Talk to it" : state === "starting" ? "Loading, 28 MB the first time" : heardText || "Listening. Say “start” or “help”");
+};
+ears.addEventListener("state", drawEars);
+ears.addEventListener("heard", ({ detail: { text } }) => {
+  const words = text.replaceAll("[unk]", "").replace(/\s+/g, " ").trim();
+  if (!words) return;
+  heardText = `“${words}”`;
+  clearTimeout(heardTimer);
+  heardTimer = setTimeout(() => { heardText = ""; drawEars(); }, 3000);
+  drawEars();
+  hear(text);
+});
+const toggleEars = async () => {
+  voice.unlock();
+  if (ears.state !== "off") return ears.stop();
+  try {
+    await ears.start(voice.audio);
+    if (ears.state === "on") reply("listening");
+  } catch (error) {
+    console.error(error);
+    const text = error?.name === "NotAllowedError" ? "The microphone is blocked for this page. Allow it in your browser’s settings for this site." : "Listening didn’t start. Check your connection and try again.";
+    if (screen() === "game" && play) { play.problem = text; draw(); } else { fault = text; drawStatus(); setTimeout(() => { if (fault === text) { fault = ""; drawStatus(); } }, 8000); }
+  }
+};
+$("talk").addEventListener("click", toggleEars);
+$("talk-table").addEventListener("click", toggleEars);
+
 /* Buttons */
 
 const leaveAccount = async (problem = "") => {
   events?.stop();
   eyes.closeCamera();
+  ears.stop();
   await lichess.signOut();
   show("welcome");
   if (problem) setText($("welcome-note"), problem);
@@ -704,8 +939,10 @@ $("menu").addEventListener("close", () => {
     draw: () => act(lichess.answerDraw(game.id, true)),
     takeback: () => act(lichess.answerTakeback(game.id, true)),
     resign: () => act(early ? lichess.abort(game.id) : lichess.resign(game.id)),
-    voice: () => { voice.on = !voice.on; keep({ voice: voice.on }); voice.on ? voice.say("Voice on.") : voice.quiet(); },
-    echo: () => { keep({ echo: !prefs.echo }); voice.say(prefs.echo ? "I’ll say your moves too." : "I’ll only say your opponent’s moves."); },
+    voice: () => { voice.on = !voice.on; keep({ voice: voice.on }); voice.on ? voice.say([pick("hello")]) : voice.quiet(); },
+    speaker: otherVoice,
+    chat: () => { keep({ chat: !prefs.chat }); voice.say([pick(prefs.chat ? "chatOn" : "chatOff")]); },
+    echo: () => { keep({ echo: !prefs.echo }); voice.say([pick(prefs.echo ? "echoOn" : "echoOff")]); },
     flip: () => openCamera(prefs.facing === "user" ? "environment" : "user"),
     leave: leaveGame,
   }[returnValue];
@@ -726,18 +963,27 @@ $("more").addEventListener("click", () => {
   setText($("menu-draw"), game.draw === "them" ? "Accept the draw" : "Offer a draw");
   setText($("menu-voice"), voice.on ? "Turn the voice off" : "Turn the voice on");
   setText($("menu-echo"), prefs.echo ? "Only say my opponent’s moves" : "Say my moves too");
-  $("menu-echo").hidden = !voice.on;
+  setText($("menu-chat"), prefs.chat ? "Don’t read the chat" : "Read the chat");
+  $("menu-chat").hidden = $("menu-echo").hidden = $("menu-speaker").hidden = !voice.on;
   for (const id of ["menu-draw", "menu-takeback", "menu-resign"]) $(id).disabled = !game.ready || game.over;
   $("menu-takeback").disabled ||= !game.ucis.some((_, i) => (i % 2 === 0) === (game.color === "white"));
   $("menu").showModal();
 });
-$("again").addEventListener("click", () => {
-  voice.unlock();
+const sayAgain = () => {
   const their = play?.todo?.move ?? (game?.last && game.last.color !== game.color ? game.last : null);
-  if (their) voice.say(moveInWords(their, true), { now: true });
-  else if (game?.last) voice.say(`You played ${moveInWords(game.last)}.`, { now: true });
-  else voice.say(game?.color === "white" ? "Your move." : "Waiting for the first move.", { now: true });
-});
+  if (their) voice.say(sayMove(their, true), { now: true });
+  else if (game?.last) voice.say([pick("youPlayed"), ...sayMove(game.last)], { now: true });
+  else voice.say([pick(game?.color ?? "whatNow")], { now: true });
+};
+$("again").addEventListener("click", () => { voice.unlock(); sayAgain(); });
+const otherVoice = async () => {
+  voice.unlock();
+  voice.quiet();
+  keep({ speaker: SPEAKERS[(SPEAKERS.indexOf(prefs.speaker) + 1) % SPEAKERS.length] });
+  await loadVoice();
+  voice.say([pick("hello")], { now: true });
+};
+$("speaker").addEventListener("click", otherVoice);
 $("signin").addEventListener("click", () => { $("signin").disabled = true; lichess.signIn().catch((error) => { $("signin").disabled = false; setText($("welcome-note"), error.message); }); });
 $("signout").addEventListener("click", () => leaveAccount());
 $("camera-on").addEventListener("click", () => openCamera());
@@ -781,7 +1027,7 @@ document.addEventListener("visibilitychange", () => {
 });
 
 // Lets the tests look inside. They set woodpusherTest before the page loads, on this machine only.
-if (globalThis.woodpusherTest) globalThis.woodpusherTest.peek = () => ({ game, play, referee, scene });
+if (globalThis.woodpusherTest) globalThis.woodpusherTest.peek = () => ({ game, play, referee, scene, voice, ears });
 
 /* Start */
 

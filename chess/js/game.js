@@ -21,6 +21,7 @@ export class LiveGame extends EventTarget {
     this.status = "created";
     this.winner = null;
     this.clock = null;
+    this.said = null; // the last thing the opponent wrote: { text, at }
     this.draw = null; // who offers one: "me", "them" or null
     this.takeback = null;
     this.gone = null;
@@ -73,6 +74,11 @@ export class LiveGame extends EventTarget {
     } else if (line.type === "opponentGone") {
       this.gone = line.gone ? { until: performance.now() + (line.claimWinInSeconds ?? 0) * 1000 } : null;
       this.#tell("offers");
+    } else if (line.type === "chatLine" && line.room === "player" && this.ready) {
+      // Lichess's own notes ("Takeback sent") come this way too, and so does what the player wrote
+      if (/^lichess$/i.test(line.username) || line.username.toLowerCase() === (this.account.name ?? this.account.id).toLowerCase()) return;
+      this.said = { text: String(line.text).slice(0, 280), at: performance.now() };
+      this.#tell("chat", this.said);
     }
   }
 

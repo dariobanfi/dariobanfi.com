@@ -127,7 +127,7 @@ h1 { font-size: clamp(44px, 14vw, 72px); font-weight: 900; line-height: .95; let
 .signal .actions .go { background: var(--ink) !important; color: #fff; min-height: 48px; padding: 8px 20px; font-size: 18px; }
 .signal .b .line { stroke: var(--paper); }
 [data-signal=wait] .signal .b .body, [data-signal=yours] .signal .b .body { stroke: var(--ivory); stroke-width: 2; paint-order: stroke; }
-.tools { grid-area: tools; display: flex; gap: 10px; align-items: center; justify-content: flex-end; padding: 8px calc(14px + var(--right)) calc(8px + var(--bottom)) 14px; }
+.tools { grid-area: tools; display: flex; flex-wrap: wrap; gap: 8px 10px; align-items: center; justify-content: flex-end; padding: 8px calc(14px + var(--right)) calc(8px + var(--bottom)) 14px; }
 
 dialog { width: min(420px, 100vw - 24px); margin: auto auto calc(12px + var(--bottom)); padding: 18px; border: 0; border-radius: 14px; background: var(--paper); color: var(--ebony); }
 dialog::backdrop { background: #0d2a1fb8; }
@@ -169,3 +169,10 @@ dialog .go { margin-top: 6px; }
 @media (max-width: 370px) {
   .choice { flex-wrap: wrap; }
 }
+
+/* Talking to it */
+#talk, #talk-table { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+#talk { flex: 1 0 100%; }
+#talk-table { display: block; width: 100%; margin-top: 10px; }
+[data-ears=on] #talk { background: var(--ivory); color: var(--ebony); }
+[data-ears=on] .sheet #talk-table { background: var(--vinyl); color: #fff; }

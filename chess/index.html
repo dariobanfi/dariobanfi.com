@@ -79,7 +79,8 @@
     <h2 id="waiting-text"></h2>
     <button id="cancel" type="button">Cancel</button>
   </div>
-  <p class="account"><span id="who"></span> <button id="signout" type="button" class="link">Sign out</button></p>
+  <button id="talk-table" type="button" aria-pressed="false">Talk to it</button>
+  <p class="account"><span id="who"></span> <button id="speaker" type="button" class="link">Change the voice</button> <button id="signout" type="button" class="link">Sign out</button></p>
 </section>
 
 <section class="play" id="play">
@@ -95,6 +96,7 @@
   <div class="boardbox" id="board"></div>
   <div class="seat me"><span class="name" id="me-name"></span><span class="clock" id="me-clock"></span></div>
   <div class="tools">
+    <button id="talk" type="button" aria-pressed="false">Talk</button>
     <button id="again" type="button">Say it again</button>
     <button id="more" type="button">Menu</button>
   </div>
@@ -106,7 +108,9 @@
     <button value="takeback" id="menu-takeback">Ask to take back your move</button>
     <button value="resign" id="menu-resign">Resign</button>
     <button value="voice" id="menu-voice">Turn the voice off</button>
+    <button value="speaker" id="menu-speaker">Change the voice</button>
     <button value="echo" id="menu-echo">Say my moves too</button>
+    <button value="chat" id="menu-chat">Don’t read the chat</button>
     <button value="flip">Flip camera</button>
     <button value="leave">Leave this screen</button>
     <button value="" class="go">Back to the game</button>

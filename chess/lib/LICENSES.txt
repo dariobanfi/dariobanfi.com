@@ -7,6 +7,11 @@ Woodpusher uses these pieces of other people's work.
 3. worker.js also contains LiteRT.js 2.6.0 (https://github.com/google-ai-edge/LiteRT), which runs the model.
    Apache License 2.0, below.
 4. ../fonts/overpass.woff2 is Overpass (https://github.com/RedHatOfficial/Overpass). SIL Open Font License 1.1, below.
+5. vosk/ is @lichess-org/vosk-browser 0.0.3 (https://github.com/lichess-org/vosk-browser), and ../voice/ears-1.tar.gz is the
+   Vosk model vosk-model-small-en-us-0.15 (https://alphacephei.com/vosk/models) with its large word list cut down.
+   Apache License 2.0, below.
+6. ../voice/puck-1 was made with Kokoro-82M (https://huggingface.co/hexgrad/Kokoro-82M), Apache License 2.0.
+7. ../voice/jessica-1 was made with ElevenLabs (https://elevenlabs.io), voice "Jessica". Not for commercial use.
 
 ================================================================================
 MIT License

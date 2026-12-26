@@ -4,9 +4,24 @@ Woodpusher
 Play Lichess on a real chessboard. The phone's camera watches the pieces, sends your moves to Lichess and speaks your
 opponent's moves, so you can make them on the board.
 
-It is a static page: no server, no build step, no account of its own. The camera picture stays on the phone. The only
-things it talks to are Lichess, and the two places it downloads the board recognition from (Hugging Face and jsDelivr,
-about 33 MB the first time).
+It is a static page: no server, no build step, no account of its own. The camera picture and the sound from the microphone
+stay on the phone. The only things it talks to are Lichess, and the two places it downloads the board recognition from
+(Hugging Face and jsDelivr, about 33 MB the first time). The voice is 11 MB, and the speech recognition 32 MB if used.
+
+Talking to it
+-------------
+
+Tap Talk. Then say a move ("knight f3", "takes e5", "castle king side"), "what did they play", "how much time do I have",
+"where is my queen", "what's on e5", "who am I playing", "what did they write", "offer a draw", "take that back", "resign",
+"be quiet", or before a game "play the computer, level 3, five plus five". It asks before it sends a move, a draw offer, a
+takeback or a resignation.
+
+The voice
+---------
+
+Every sentence is a few recordings played one after another. js/lines.js lists them all, and voice/NAME-1.bin and .json hold
+them for one voice: the .json gives where each piece starts in the .bin and how long it is, as MP3. To add a voice, record
+everyLine() and add its name to SPEAKERS in js/voice.js. Names and free text in the chat are read by the phone's own voice.
 
 Setting up the phone
 --------------------
@@ -37,7 +52,8 @@ js/app.js                         The screens, and what is said when
 js/game.js                        One live game: its stream, clocks and sending moves
 js/lichess.js                     Signing in and the Lichess Board API
 js/eyes.js                        The camera and the recognition model
-js/voice.js                       Speech and sounds
+js/voice.js, lines.js             Speech and sounds, and everything it can say
+js/ears.js, mic.js, talk.js       The microphone, the speech recognition, and what the words mean
 js/board.js, scene.js, pieces.js  Drawing the board and pieces
 js/rules.js                       Moves in words, Lichess's notation, legal moves
 lib/                              The recognition library, bundled; see lib/LICENSES.txt
