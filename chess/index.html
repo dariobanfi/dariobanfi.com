@@ -1,0 +1,126 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Woodpusher</title>
+<meta name="description" content="Play Lichess on your own chessboard. Your phone watches the pieces, sends your moves and calls out your opponent’s.">
+<meta name="robots" content="noindex">
+<meta name="theme-color" content="#143c2d">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; worker-src 'self' blob:; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; media-src 'self' blob: mediastream:; connect-src 'self' blob: https://lichess.org https://huggingface.co https://*.huggingface.co https://*.hf.co https://cdn.jsdelivr.net; form-action 'self'; base-uri 'none'">
+<link rel="icon" href="img/icon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="img/icon-180.png">
+<link rel="manifest" href="manifest.webmanifest">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="Woodpusher">
+<link rel="preload" href="fonts/overpass.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="style.css">
+</head>
+<body data-screen="loading" data-signal="wait">
+
+<section class="welcome" aria-labelledby="name">
+  <div class="hero" id="hero"></div>
+  <div class="pitch">
+    <h1 id="name">Woodpusher</h1>
+    <p>Play Lichess on your own chessboard. Your phone watches the pieces, sends your moves and calls out your opponent’s.</p>
+    <button class="go" id="signin" type="button">Sign in with Lichess</button>
+    <p class="note" id="welcome-note">The camera picture never leaves your phone.</p>
+  </div>
+</section>
+
+<section class="camera" id="camera" aria-label="Camera">
+  <video id="cam" playsinline muted autoplay></video>
+  <svg id="lines" aria-hidden="true"></svg>
+  <div class="cover" id="cover">
+    <div class="view" id="view"></div>
+    <button class="go" id="camera-on" type="button">Turn on the camera</button>
+  </div>
+  <div class="camtools" id="camtools">
+    <button id="flip" type="button">Flip camera</button>
+    <select id="lens" aria-label="Which camera"></select>
+  </div>
+</section>
+
+<section class="sheet" id="sheet">
+  <p class="status" id="status" role="status"></p>
+  <div id="invites"></div>
+  <div id="resume"></div>
+  <form id="new">
+    <h2>New game</h2>
+    <fieldset class="row"><legend>Against</legend>
+      <div class="choice">
+        <label><input type="radio" name="rival" value="computer" checked><span>Computer</span></label>
+        <label><input type="radio" name="rival" value="anyone"><span>Anyone</span></label>
+        <label><input type="radio" name="rival" value="friend"><span>A friend</span></label>
+      </div>
+    </fieldset>
+    <fieldset class="row" id="row-level"><legend>Strength</legend>
+      <div class="choice" id="levels"></div>
+    </fieldset>
+    <div class="row" id="row-friend"><label for="friend">Their name</label>
+      <input id="friend" name="friend" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" enterkeyhint="done" placeholder="on Lichess">
+    </div>
+    <fieldset class="row"><legend>Time each</legend>
+      <div class="choice" id="times"></div>
+    </fieldset>
+    <fieldset class="row"><legend>You play</legend>
+      <div class="choice">
+        <label><input type="radio" name="color" value="white" checked><span>White</span></label>
+        <label><input type="radio" name="color" value="random"><span>Either</span></label>
+        <label><input type="radio" name="color" value="black"><span>Black</span></label>
+      </div>
+    </fieldset>
+    <div class="row" id="row-rated"><label class="check"><input type="checkbox" name="rated"><span>Count it for our ratings</span></label></div>
+    <button class="go" id="start" type="submit">Play</button>
+  </form>
+  <div class="waiting" id="waiting" hidden>
+    <h2 id="waiting-text"></h2>
+    <button id="cancel" type="button">Cancel</button>
+  </div>
+  <p class="account"><span id="who"></span> <button id="signout" type="button" class="link">Sign out</button></p>
+</section>
+
+<section class="play" id="play">
+  <div class="seat them"><span class="name" id="them-name"></span><span class="clock" id="them-clock"></span></div>
+  <div class="signal" id="signal" aria-live="polite">
+    <div class="says">
+      <p class="cue" id="cue"></p>
+      <p class="big" id="big"></p>
+      <p class="sub" id="sub"></p>
+    </div>
+    <div class="actions" id="actions"></div>
+  </div>
+  <div class="boardbox" id="board"></div>
+  <div class="seat me"><span class="name" id="me-name"></span><span class="clock" id="me-clock"></span></div>
+  <div class="tools">
+    <button id="again" type="button">Say it again</button>
+    <button id="more" type="button">Menu</button>
+  </div>
+</section>
+
+<dialog id="menu" aria-label="Game menu">
+  <form method="dialog">
+    <button value="draw" id="menu-draw">Offer a draw</button>
+    <button value="takeback" id="menu-takeback">Ask to take back your move</button>
+    <button value="resign" id="menu-resign">Resign</button>
+    <button value="voice" id="menu-voice">Turn the voice off</button>
+    <button value="echo" id="menu-echo">Say my moves too</button>
+    <button value="flip">Flip camera</button>
+    <button value="leave">Leave this screen</button>
+    <button value="" class="go">Back to the game</button>
+  </form>
+</dialog>
+
+<dialog id="promote" aria-label="Choose the new piece">
+  <form method="dialog">
+    <h2>What does the pawn become?</h2>
+    <div class="pieces" id="promote-choices"></div>
+    <p class="note" id="promote-note"></p>
+  </form>
+</dialog>
+
+<script type="module" src="js/app.js"></script>
+</body>
+</html>
