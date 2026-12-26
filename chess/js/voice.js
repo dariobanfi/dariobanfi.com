@@ -48,6 +48,13 @@ const notes = (list) => {
   }
   return out;
 };
+// A clock ticking down from `left` ms: once a second, twice a second and higher for the last ten
+const ticking = (left) => {
+  const tick = notes([[0, 1500, 0.03, 0.3], [0, 480, 0.05, 0.35, true]]), late = notes([[0, 2100, 0.035, 0.4], [0, 760, 0.06, 0.45, true]]);
+  const out = silence(left / 1000 + 0.2);
+  for (let at = left % 1000; at < left; at += left - at > 10000 ? 1000 : 500) out.set((left - at > 10000 ? tick : late).subarray(0, out.length - Math.round((at / 1000) * RATE)), Math.round((at / 1000) * RATE));
+  return out;
+};
 const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
 // Plays through an audio element, not through Web Audio: on iPhones that can fall silent for good while saying it's playing.
@@ -62,6 +69,8 @@ export class Voice extends EventTarget {
     this.current = null;
     this.quietAt = 0; // when the last sound ended, on the page's clock
     this.blocked = false;
+    this.pace = 1; // how fast it speaks
+    this.clock = null; // the player that ticks, apart from the one that speaks so both can sound at once
     this.free = true; // whether to let the phone's own voice read what has no recording
   }
 
@@ -76,6 +85,11 @@ export class Voice extends EventTarget {
     this.unlocked = true;
     this.player.src = URL.createObjectURL(wavOf([silence(0.05)]));
     this.player.play().catch(() => {});
+    if (!this.ticks) {
+      this.clock ??= new Audio();
+      this.clock.src = URL.createObjectURL(wavOf([silence(0.05)]));
+      this.clock.play().catch(() => {});
+    }
     if (!("speechSynthesis" in window)) return;
     const silent = new SpeechSynthesisUtterance(" ");
     silent.volume = 0;
@@ -123,6 +137,24 @@ export class Voice extends EventTarget {
     this.waiting = this.waiting.filter((other, i, all) => !other.chat || all.length - i <= 3); // a flood of messages isn't worth hearing
     if (!chat && this.current?.chat) this.#stop();
     this.#next();
+  }
+
+  // Ticks until the time is up, or until it's called with null
+  tick(left) {
+    if (left === null || !this.on) {
+      if (this.ticks) this.clock.pause();
+      this.ticks = false;
+      return;
+    }
+    // Goes on as it is, unless the clock was set anew
+    if (left < 300 || (this.ticks && Math.abs(performance.now() + left - this.ticksUntil) < 1000)) return;
+    this.ticksUntil = performance.now() + left;
+    globalThis.woodpusherTest?.ticked?.(left);
+    this.ticks = true;
+    this.clock ??= new Audio();
+    if (this.tickUrl) URL.revokeObjectURL(this.tickUrl);
+    this.clock.src = this.tickUrl = URL.createObjectURL(wavOf([ticking(left)]));
+    this.clock.play().catch(() => {});
   }
 
   async #sound(piece) {
@@ -179,6 +211,7 @@ export class Voice extends EventTarget {
       if (again) this.player = new Audio();
       const player = (this.player ??= new Audio());
       player.src = url;
+      player.defaultPlaybackRate = player.playbackRate = line.whole ? this.pace : 1; // the pitch stays
       line.playing = true;
       let refused = false;
       player.play().catch(() => { refused = true; });

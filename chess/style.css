@@ -225,3 +225,12 @@ dialog .note { text-align: center; padding-top: 10px; }
 .stop ol[data-count="1"] { list-style: none; padding: 0; text-align: center; }
 .stop li { overflow-wrap: anywhere; }
 .noscript { padding: 32px 24px; text-align: center; }
+
+/* The last minute on the player's own clock */
+.seat.me { transition: background-color .3s; }
+[data-rush="60"] .seat.me { background: var(--honey); }
+[data-rush="30"] .seat.me, [data-rush="10"] .seat.me { background: var(--oxblood); color: #fff; }
+:is([data-rush="60"], [data-rush="30"], [data-rush="10"]) .seat.me { min-height: 60px; }
+:is([data-rush="60"], [data-rush="30"], [data-rush="10"]) #me-clock { margin: 0; padding: 0; background: none; color: inherit; font-size: 50px; font-weight: 600; }
+[data-rush="10"] #me-clock[data-on=yes] { animation: hurry .5s steps(2, jump-none) infinite alternate; }
+@keyframes hurry { to { opacity: .45; } }

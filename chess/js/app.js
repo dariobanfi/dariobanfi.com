@@ -35,7 +35,7 @@ const TIMES = [
 // On a physical board Lichess only pairs strangers for rapid games or slower, and always with a clock. Rapid starts at 8 minutes,
 // counting the starting time plus 40 increments, so 5+5 is in and 5+3 is out.
 const TIMES_WITH_STRANGERS = ["5+5", "10+5", "15+10", "30+20"];
-const prefs = { rival: "computer", level: 3, time: "15+10", color: "white", rated: false, friend: "", facing: "environment", voice: true, echo: false, chat: true, speaker: SPEAKERS[0], camera: false, talk: null, tip: true }; // `camera`, `talk`: on last time, so on again next time
+const prefs = { rival: "computer", level: 3, time: "15+10", color: "white", rated: false, friend: "", facing: "environment", voice: true, echo: false, chat: true, tick: true, speaker: SPEAKERS[0], camera: false, talk: null, tip: true }; // `camera`, `talk`: on last time, so on again next time
 try { Object.assign(prefs, JSON.parse(localStorage.getItem("woodpusher.prefs"))); } catch { /* first visit */ }
 const keep = (changes) => {
   Object.assign(prefs, changes);
@@ -434,6 +434,8 @@ const freshPlay = () => ({
   prompted: null, // the two above as the app itself filled them in, to ask about a move the camera saw only part of
   problem: "", // the last thing Lichess refused
   warned: new Set(), // clock warnings given
+  spent: { theirs: [], mine: [] }, // how long each of the opponent's moves took to make on the board, and each own move after that, in ms
+  turnAt: null, // when the player could start on their own move
 });
 
 const enter = (id) => {
@@ -460,6 +462,9 @@ const enter = (id) => {
   });
   on("takeback", () => { afterMove({ first: true }); voice.say([pick("takenBack")]); });
   on("sending", ({ move }) => {
+    if (play.turnAt !== null) play.spent.mine.push(performance.now() - play.turnAt);
+    play.turnAt = null;
+    voice.tick(null);
     afterMove();
     play.problem = "";
     voice.sent();
@@ -519,7 +524,7 @@ const sayOpponent = () => (game.opponent.computer ? [pick("computer")] : [pick("
 // Something to say about a move that plainly mattered. Not when the clock is short, and not every time.
 const remark = (key) => {
   const left = game.left(game.color);
-  if ((left === null || left > 60000) && Math.random() < 0.7) voice.say([pick(key)]);
+  if ((left === null || left > 60000) && Math.random() < 0.7) voice.say([pick(key)], { chat: true }); // gives way to a move
 };
 // The opponent offers something, which can be answered aloud
 const offer = (key, still, reply) => {
@@ -581,6 +586,10 @@ const readGame = ({ now, good, corners, update }) => {
   drawLines(corners, play.trouble?.squares);
   if (game.over) { play.trouble = null; return; }
   if (seen === "matches") {
+    if (play.todo) {
+      play.spent.theirs.push(now - play.todo.at);
+      play.turnAt = now;
+    }
     play.todo = null;
     voice.knock();
   } else if (seen === "restart") {
@@ -780,7 +789,7 @@ const signalNow = () => {
   if (!game.ready) return { signal: "wait", cue: "", big: inWords("words", "One moment"), sub: play.problem || "Connecting to your game." };
   if (game.over) {
     const { title, detail } = outcomeOf(game);
-    return { signal: "over", cue: "", big: inWords("words", title), sub: detail, actions: [["New game", leaveGame, true], ["Open on Lichess", () => { window.open(lichess.gameUrl(game.id, game.color), "_blank", "noopener"); }]] };
+    return { signal: "over", cue: "", big: inWords("words", title), sub: `${detail}${spentText()}`, actions: [["New game", leaveGame, true], ["Open on Lichess", () => { window.open(lichess.gameUrl(game.id, game.color), "_blank", "noopener"); }]] };
   }
   if (play.typed) return { signal: "do", cue: play.typed === play.prompted?.typed ? "Was this your move?" : "Send this move?", big: inFigures(play.typed), sub: moveInWords(play.typed, true), actions: [["Send", sendTyped, true], play.typed === play.prompted?.typed ? ["No", notThat] : ["Cancel", () => { play.typed = play.picked = null; draw(); }]] };
   if (eyes.stream === null) offers.unshift(["Turn on the camera", () => openCamera(), true]);
@@ -854,8 +863,16 @@ const clockText = (ms) => {
   const minutes = Math.floor(seconds / 60);
   return minutes >= 60 ? `${Math.floor(minutes / 60)}:${two(minutes % 60)}:${two(seconds % 60)}` : `${minutes}:${two(seconds % 60)}`;
 };
+// Where the player's time went, on average: making the opponent's moves on the board is on their clock too
+const spentText = () => {
+  const { theirs, mine } = play.spent;
+  if (theirs.length < 5 || mine.length < 5 || game.left(game.color) === null) return "";
+  const middle = (list) => { const s = list.toSorted((a, b) => a - b); return Math.max(1, Math.round(s[s.length >> 1] / 1000)); };
+  return ` Your usual turn: ${middle(theirs)} s to make their move, ${middle(mine)} s for yours.`;
+};
+const WARNINGS = [[10000, "ten"], [30000, "thirty"], [60000, "minute"]];
 const drawClocks = () => {
-  if (!game?.ready) return;
+  if (!game?.ready) return voice.tick(null);
   const theirs = game.color === "white" ? "black" : "white";
   for (const [id, color] of [["me-clock", game.color], ["them-clock", theirs]]) {
     const node = $(id);
@@ -869,15 +886,26 @@ const drawClocks = () => {
     node.dataset.on = !game.over && game.turn === color && game.sending === null ? "yes" : "no";
     node.dataset.low = left !== null && left < 30000 && !game.over ? "yes" : "no";
   }
-  const mine = game.left(game.color);
-  if (mine === null || game.over || game.turn !== game.color) return;
-  for (const [limit, key] of [[60000, "minute"], [20000, "twenty"]]) {
-    if (mine < limit && mine > limit - 5000 && !play.warned.has(limit)) { play.warned.add(limit); voice.say([pick(key)], { now: true }); }
-  }
+  const mine = game.left(game.color), live = mine !== null && !game.over;
+  // The lower the time, the more it's in the way
+  const rush = live ? WARNINGS.find(([limit]) => mine < limit) : undefined;
+  document.body.dataset.rush = rush ? rush[0] / 1000 : "";
+  voice.pace = !live ? 1 : rush ? 1.3 : 1.1;
+  const running = live && game.turn === game.color && game.sending === null;
+  voice.tick(running && rush && prefs.tick && document.visibilityState === "visible" ? mine : null);
+  if (!live) return;
+  // Increments can bring the time back up. Well above a limit, its warning counts anew.
+  for (const [limit] of WARNINGS) if (mine > limit + 10000) play.warned.delete(limit);
+  if (!running || !rush || play.warned.has(rush[0])) return;
+  for (const [limit] of WARNINGS) if (limit >= rush[0]) play.warned.add(limit);
+  // After the opponent's move if that is being said, but before anything else
+  voice.say([pick(rush[1])]);
 };
 setInterval(() => { if (screen() === "game") draw(); }, 250);
 
 const leaveGame = () => {
+  voice.tick(null);
+  document.body.dataset.rush = "";
   wondered = null;
   game?.stop();
   game = null;
@@ -1031,6 +1059,7 @@ $("menu").addEventListener("close", () => {
     speaker: otherVoice,
     words: showWords,
     chat: () => { keep({ chat: !prefs.chat }); voice.say([pick(prefs.chat ? "chatOn" : "chatOff")]); },
+    tick: () => { keep({ tick: !prefs.tick }); },
     echo: () => { keep({ echo: !prefs.echo }); voice.say([pick(prefs.echo ? "echoOn" : "echoOff")]); },
     flip: () => openCamera(prefs.facing === "user" ? "environment" : "user"),
     leave: leaveGame,
@@ -1051,9 +1080,10 @@ $("more").addEventListener("click", () => {
   setText($("menu-resign"), game.ucis.length < 2 ? "Cancel the game" : "Resign");
   setText($("menu-draw"), game.draw === "them" ? "Accept the draw" : "Offer a draw");
   setText($("menu-voice"), voice.on ? "Turn the voice off" : "Turn the voice on");
+  setText($("menu-tick"), prefs.tick ? "Don’t tick in the last minute" : "Tick in the last minute");
   setText($("menu-echo"), prefs.echo ? "Only say my opponent’s moves" : "Say my moves too");
   setText($("menu-chat"), prefs.chat ? "Don’t read the chat" : "Read the chat");
-  $("menu-chat").hidden = $("menu-echo").hidden = $("menu-speaker").hidden = !voice.on;
+  $("menu-tick").hidden = $("menu-chat").hidden = $("menu-echo").hidden = $("menu-speaker").hidden = !voice.on;
   for (const id of ["menu-draw", "menu-takeback", "menu-resign"]) $(id).disabled = !game.ready || game.over;
   $("menu-takeback").disabled ||= !game.ucis.some((_, i) => (i % 2 === 0) === (game.color === "white"));
   $("menu").showModal();
